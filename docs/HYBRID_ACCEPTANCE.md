@@ -50,13 +50,13 @@ Status labels: **PASS** means direct evidence in this checkpoint; **PARTIAL** me
 | A13 Allocation | **Historical component evidence only**: injected allocation failures and state-preservation tests reported; no fresh full gate run. |
 | A14 CLI/MCP | **PARTIAL**: fresh Rust CLI, Go CLI read, direct Go MCP, and Hermes registry calls exercise shared Rust authority. Not complete parity/schema/session-isolation/stale-write matrix for all adapters. |
 | A15 Tool safety | **PARTIAL**: fresh credential ACL/junction refusals and bounded Go path, with separate structural owner/DACL fixtures. Independent follow-up review and full authorization/race matrix remain open. |
-| A16 Sanitizer | **OPEN**: no Compute Sanitizer run; tool availability historically absent. Do not mark skipped/blocked as pass. |
+| A16 Sanitizer | **BLOCKED on this host**: both NVIDIA releases reached the sanitizer runner, but memcheck, initcheck, synccheck and racecheck terminated before the first instrumented API call. Unsanitized CUDA tests passed separately. Root cause unconfirmed; see `STATUS.md`. |
 | A17 Benchmark | **OPEN**: no benchmark run for this checkpoint. Historical pilot timings are not a complete required workload report. |
 | A18 Interop | **Verified for isolated offscreen feasibility**: shared CUDA→Vulkan draw with two committed stamps and diagnostic image readback. No hardware trace or production presentation verified; A23 remains open. |
-| A19 Memory attribution | **OPEN**: metrics explicitly leave aggregate allocation/physical residency unavailable in historical status; no controlled attribution acceptance here. |
+| A19 Memory attribution | **PARTIAL**: controlled owned scratch versus unrelated CUDA allocation, drop/high-water proof and authenticated multi-world teardown passed. Coverage is a logical subset; full allocation classes, shared deduplication and residency remain unverified. |
 | A20 Timing/provenance | **OPEN**: no fresh ordered-event/wall-time/profiling comparison or complete three-repeat standard benchmark provenance. |
 | A21 Integrated physical step | **PARTIAL**: fresh two-sphere differential contact/tracer proof via ordinary Step. Multi-contact convergence, repeated stability, solver failure rollback coverage and no dropped pairs at scale still need evidence. |
-| A22 Full checkpoint and MCP | **PARTIAL**: fresh checkpoint harness and fresh direct/Hermes MCP calls passed named paths. Full session restore scope, incompatibility/failure preservation, full parity/isolation/stale-revision matrix, and Hermes end-to-end conditions not fully proven. |
+| A22 Full checkpoint and MCP | **PARTIAL**: public Rust checkpoint and Go-library create/save/restore/continuation/close passed. Direct/Hermes MCP calls passed separate named paths. Go MCP does not expose lifecycle methods; the complete state and failure matrix remains open. |
 | A23 Native desktop/shared state | **PARTIAL**: same-session GUI/CLI control and staged observation verified. A23 still requires native particle presentation and the remaining desktop interaction gates; the isolated M6 draw is not M8 evidence. |
 
 ## Reproducible next proofs and limitations

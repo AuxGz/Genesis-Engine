@@ -1,22 +1,13 @@
 use ash::vk;
-use cudarc::driver::{CudaContext, sys};
-use genesis_engine::session::Owner;
+use cudarc::driver::CudaContext;
+use genesis_engine::{render_external::ImportedRenderSemaphore, session::Owner};
 use serde_json::{Value, json};
 use std::{
     fs::File,
-    os::windows::io::{AsRawHandle, BorrowedHandle, FromRawHandle},
-    ptr,
+    os::windows::io::{BorrowedHandle, FromRawHandle},
     sync::Arc,
     time::Instant,
 };
-
-fn cuda(result: sys::CUresult) -> Result<(), String> {
-    if result == sys::CUresult::CUDA_SUCCESS {
-        Ok(())
-    } else {
-        Err(format!("CUDA handoff: {result:?}"))
-    }
-}
 
 struct VulkanSemaphore<'a>(&'a ash::Device, vk::Semaphore);
 impl Drop for VulkanSemaphore<'_> {
@@ -24,48 +15,11 @@ impl Drop for VulkanSemaphore<'_> {
         unsafe { self.0.destroy_semaphore(self.1, None) };
     }
 }
-struct ImportedSemaphore {
-    ctx: Arc<CudaContext>,
-    semaphore: sys::CUexternalSemaphore,
-    _handle: File,
-}
-impl Drop for ImportedSemaphore {
-    fn drop(&mut self) {
-        if self.ctx.bind_to_thread().is_ok() && cuda(unsafe { sys::cuCtxSynchronize() }).is_ok() {
-            let _ = unsafe { sys::cuDestroyExternalSemaphore(self.semaphore) };
-        }
-    }
-}
-impl ImportedSemaphore {
-    fn sync_operation(&self, wait: bool) -> Result<(), String> {
-        self.ctx.bind_to_thread().map_err(|e| e.to_string())?;
-        // The binary semaphore uses default flags and no timeline value.
-        cuda(unsafe {
-            if wait {
-                sys::cuWaitExternalSemaphoresAsync(
-                    &self.semaphore,
-                    &std::mem::zeroed(),
-                    1,
-                    ptr::null_mut(),
-                )
-            } else {
-                sys::cuSignalExternalSemaphoresAsync(
-                    &self.semaphore,
-                    &std::mem::zeroed(),
-                    1,
-                    ptr::null_mut(),
-                )
-            }
-        })?;
-        cuda(unsafe { sys::cuCtxSynchronize() })
-    }
-}
-
 fn semaphore<'a>(
     instance: &ash::Instance,
     device: &'a ash::Device,
     ctx: &Arc<CudaContext>,
-) -> Result<(VulkanSemaphore<'a>, ImportedSemaphore), String> {
+) -> Result<(VulkanSemaphore<'a>, ImportedRenderSemaphore), String> {
     let kind = vk::ExternalSemaphoreHandleTypeFlags::OPAQUE_WIN32;
     let mut export = vk::ExportSemaphoreCreateInfo::default().handle_types(kind);
     let sem = VulkanSemaphore(
@@ -91,28 +45,9 @@ fn semaphore<'a>(
         return Err("null external semaphore handle".into());
     }
     let handle = unsafe { File::from_raw_handle(handle as _) };
-    ctx.bind_to_thread().map_err(|e| e.to_string())?;
-    let desc = sys::CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC {
-        type_: sys::CUexternalSemaphoreHandleType::CU_EXTERNAL_SEMAPHORE_HANDLE_TYPE_OPAQUE_WIN32,
-        handle: sys::CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC_st__bindgen_ty_1 {
-            win32: sys::CUDA_EXTERNAL_SEMAPHORE_HANDLE_DESC_st__bindgen_ty_1__bindgen_ty_1 {
-                handle: handle.as_raw_handle(),
-                name: ptr::null(),
-            },
-        },
-        flags: 0,
-        reserved: [0; 16],
-    };
-    let mut imported = ptr::null_mut();
-    cuda(unsafe { sys::cuImportExternalSemaphore(&mut imported, &desc) })?;
-    Ok((
-        sem,
-        ImportedSemaphore {
-            ctx: ctx.clone(),
-            semaphore: imported,
-            _handle: handle,
-        },
-    ))
+    let imported = unsafe { ImportedRenderSemaphore::import(ctx.clone(), handle) }
+        .map_err(|e| e.to_string())?;
+    Ok((sem, imported))
 }
 
 pub unsafe fn run(
@@ -207,7 +142,7 @@ pub unsafe fn run(
         {
             return Err(format!("frame stamp: {stamp:?}"));
         }
-        ready_cuda.sync_operation(false)?;
+        ready_cuda.signal().map_err(|e| e.to_string())?;
         let result = unsafe {
             super::offscreen_draw::draw_offscreen_with_release_and_allocations(
                 instance,
@@ -221,7 +156,8 @@ pub unsafe fn run(
                 Some(1),
             )
         }?;
-        release_cuda.sync_operation(true)?;
+        // The draw helper returns only after its bounded submission-fence wait.
+        unsafe { release_cuda.consume_completed_release() }.map_err(|e| e.to_string())?;
         if result.pixels != expected_pixels {
             return Err(format!(
                 "arena pixels at tick {expected_tick}: {:?}",

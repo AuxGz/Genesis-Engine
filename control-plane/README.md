@@ -30,3 +30,5 @@ python -B tests/hybrid_go_mcp.py --rust <rust-exe> --go-mcp <mcp-exe> --scratch 
 ```
 
 If a sandbox prevents Go from invoking packaged Git for VCS stamping, use `go build -buildvcs=false ...` and record the source commit separately. See [IPC protocol](../docs/IPC_PROTOCOL.md) for limits and [status](../docs/STATUS.md) for actual evidence.
+
+The Go library also supports `Create` from a trusted JSON fixture, revision-checked `CloseSession` and `CheckpointSave`, and basename-only `CheckpointRestore`. They are not registered as Go CLI commands or MCP tools. To run the real Windows/CUDA integration test from `control-plane/`, set `GENESIS_TEST_CLI_EXE` and `GENESIS_TEST_SCRATCH` to absolute paths and run `go test -tags genesis_integration -run '^TestRustCUDALifecycle$' -count=1 -v .`.

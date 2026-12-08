@@ -261,6 +261,30 @@ mod tests {
     }
 
     #[test]
+    fn scratch_registration_removes_its_identity_and_preserves_high_water() {
+        let ledger = Arc::new(Mutex::new(AllocationLedger::default()));
+        let id = AllocationId(0xA19);
+        ledger
+            .lock()
+            .unwrap()
+            .allocate(id, 4096, ScratchClass::Persistent)
+            .unwrap();
+        let owner = ScratchRegistration(ledger.clone(), id);
+
+        let snapshot = ledger.lock().unwrap().snapshot().unwrap();
+        assert_eq!(snapshot.allocated_bytes, 4096);
+        assert_eq!(snapshot.live_bytes, 4096);
+        assert_eq!(snapshot.allocation_count, 1);
+
+        drop(owner);
+        let after_close = ledger.lock().unwrap().snapshot().unwrap();
+        assert_eq!(after_close.allocated_bytes, 0);
+        assert_eq!(after_close.live_bytes, 0);
+        assert_eq!(after_close.allocation_count, 0);
+        assert_eq!(after_close.high_water_bytes, 4096);
+    }
+
+    #[test]
     fn scratch_size_overflow_is_rejected() {
         assert!(matches!(
             Scratch::<u64>::new(usize::MAX),
@@ -324,8 +348,14 @@ mod tests {
                 .unwrap();
         assert_eq!(scratch.allocation_id(), Some(id));
         assert_eq!(snapshot().allocated_bytes, 64);
-        let independent = ctx.default_stream().alloc_zeros::<u8>(128).unwrap();
         let before = snapshot();
+        let independent = ctx.default_stream().alloc_zeros::<u8>(128).unwrap();
+        ctx.default_stream().synchronize().unwrap();
+        assert_eq!(
+            snapshot(),
+            before,
+            "unrelated CUDA allocation changed owner totals"
+        );
         assert!(matches!(
             DeviceScratch::new_tracked(&ctx, budget, ledger.clone(), id, ScratchClass::Persistent),
             Err(BudgetError::Ledger(_))

@@ -1,8 +1,8 @@
 """Public daemon checkpoint regression for contact solver budget persistence.
 
-Run after building target/debug/genesis.exe on CUDA-capable Windows. Exercises
-only authenticated CLI routes; all generated config/checkpoint data stays under
-.genesis-local/tmp. Parent owns hardware execution.
+Run after building target/debug/genesis.exe on CUDA-capable Windows, or set
+GENESIS_TEST_CLI_EXE to pin a different build. Uses authenticated CLI routes.
+Generated config/checkpoint data stays under TMPDIR or project-local scratch.
 """
 import json
 import os
@@ -13,8 +13,8 @@ import time
 import uuid
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-EXE = ROOT / "target" / "debug" / "genesis.exe"
-TMP = ROOT / ".genesis-local" / "tmp"
+EXE = pathlib.Path(os.getenv("GENESIS_TEST_CLI_EXE", ROOT / "target/debug/genesis.exe")).resolve(strict=True)
+TMP = pathlib.Path(os.getenv("TMPDIR", ROOT / ".genesis-local/tmp")).resolve()
 TMP.mkdir(parents=True, exist_ok=True)
 RUN = TMP / f"contact-budget-{uuid.uuid4().hex}"
 RUN.mkdir()
