@@ -40,3 +40,7 @@ One integration owner controls public API, dependency versions and merges. Assig
 - Next dependency-ready task
 
 If the existing repository contradicts this plan, do not overwrite it blindly. Document the conflict and prefer a small migration compatible with accepted contracts.
+
+## Hybrid architecture documentation
+
+For architecture or language-boundary work, consult `docs/ARCHITECTURE.md`, `docs/MIGRATION_PLAN.md`, `docs/LANGUAGE_STRATEGY.md`, and relevant numbered ADRs. These describe target boundaries and staged work; they do not override `PHASE_1.md`, scientific authority in `WORLD_LAWS.md`, API authority in `AGENT_API.md`, or evidence in `STATUS.md`. Do not claim a stage passed from document presence. `IPC_PROTOCOL.md` is separately owned by the integration parent.

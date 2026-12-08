@@ -8,7 +8,7 @@ This repository starts as an agent-first design handoff for a GPU-native artific
 
 Windows build verified with the native `stable-x86_64-pc-windows-gnullvm` Rust host and LLVM-MinGW `clang` on PATH. Run `cargo +stable-x86_64-pc-windows-gnullvm build --locked`, then `target/debug/genesis.exe doctor --json`. Bundled PTX does not require nvcc. Run the explicit GPU test with `cargo +stable-x86_64-pc-windows-gnullvm test -p genesis-engine -- --ignored`.
 
-Start with [AGENTS.md](AGENTS.md). Current scope: [PHASE_1.md](docs/PHASE_1.md). Current evidence and blockers: [STATUS.md](docs/STATUS.md).
+Start with [AGENTS.md](AGENTS.md). Current scope: [PHASE_1.md](docs/PHASE_1.md). Current evidence and blockers: [STATUS.md](docs/STATUS.md). Architecture target and staged migration: [ARCHITECTURE.md](docs/ARCHITECTURE.md), [MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md), [LANGUAGE_STRATEGY.md](docs/LANGUAGE_STRATEGY.md).
 
 The [aquatic fixture](experiments/phase1-aquatic.json) is a proposed config, not a currently accepted executable schema. For its uniform tracer, D dt/h² = 0.0001, below the 3D explicit bound of 1/6; this does not validate the implementation or mechanics.
 
