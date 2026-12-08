@@ -1,5 +1,12 @@
 # Phase 1 status
 
+## Go MCP async job reconnect — 2026-12-08
+
+- Tested on the same Windows RTX 4050 Laptop with Rust/CUDA and Go `1.27.4`. `tests/hybrid_go_mcp.py --rust <rust-exe> --go-mcp <mcp-exe> --go-cli <go-exe> --scratch <dir> --require-mutations --require-jobs`: the start MCP server exited normally, a new stdio server reattached to the same daemon-owned job, and cooperative cancel stopped at `580/10000` committed job ticks in this trial. Rust CLI verified the same job result, unchanged second session, and stable tick/revision after cancel. This is not a timing benchmark or daemon-restart persistence.
+- Two read tools by default, four with `--allow-mutations`, seven with both mutation and job opt-ins. `go test ./...`, `go vet ./...` and `go test -race ./...` passed, including invalid ID rejection and exact `uint64::MAX` round-trip in a unit fixture. No jobs were registered in the active Hermes profile or published.
+- Independent review of the revised Windows loader found no blocker under the stated trusted local profile/drive mapping assumptions; no extra run was made by the reviewer. This does not establish a hardened Rust credential store or support other operating systems.
+- `cargo +stable-x86_64-pc-windows-gnullvm test --locked --offline -j1 -p genesis-engine --target-dir <target> --lib ordinary_contact_step -- --include-ignored --test-threads=1 --nocapture`: 4 CUDA tests passed (two-sphere separation, closing three-sphere chain, newly formed contact rebuild and inelastic Stokes oracle), zero ignored among matches, 65 filtered out. This supplements one-tick public A21 evidence; it does not close large/dense workloads or all rollback cases.
+
 ## M6 shared draw recheck — 2026-12-08
 
 - At `0a25e47c2927c3a2643085151197bd3e663d14b0` (unchanged Rust/M6 source during the run), native `cargo +stable-x86_64-pc-windows-gnullvm run --locked --offline -j1 --manifest-path experiments/m6/Cargo.toml --target x86_64-pc-windows-gnullvm --target-dir <hybrid-m6-target> -- --draw-arena` exited `0` on RTX 4050 Laptop. CUDA packed one committed resident particle into Vulkan-owned shared memory (`4096 B`), using ready/release semaphores. The Vulkan draw read that allocation. Exact foreground/background pixels moved between tick/revision `0/2` and `1/3`; diagnostic pixel payload was `8 B` per frame. Export handles were closed. No CPU position path fed the draw and no independent profiler trace was collected.

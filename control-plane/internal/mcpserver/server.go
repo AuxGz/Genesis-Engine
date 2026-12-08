@@ -29,10 +29,14 @@ type Writer interface {
 type Server struct {
 	open           OpenFunc
 	allowMutations bool
+	allowJobs      bool
 }
 
 func New(open OpenFunc) *Server              { return &Server{open: open} }
 func NewWithMutations(open OpenFunc) *Server { return &Server{open: open, allowMutations: true} }
+func NewWithJobs(open OpenFunc) *Server {
+	return &Server{open: open, allowMutations: true, allowJobs: true}
+}
 func (s *Server) MCP() *mcp.Server {
 	server := mcp.NewServer(&mcp.Implementation{Name: "genesis-mcp", Version: "1.0.0"}, &mcp.ServerOptions{Capabilities: &mcp.ServerCapabilities{}})
 	readOnly := &mcp.ToolAnnotations{ReadOnlyHint: true}
@@ -41,6 +45,9 @@ func (s *Server) MCP() *mcp.Server {
 	if s.allowMutations {
 		mcp.AddTool(server, &mcp.Tool{Name: "session_step", Description: "Advance up to 100 ticks at an expected revision. On timeout read status before retrying.", Annotations: &mcp.ToolAnnotations{}}, s.step)
 		mcp.AddTool(server, &mcp.Tool{Name: "session_pause", Description: "Pause at an expected revision; this does not cancel an asynchronous job.", Annotations: &mcp.ToolAnnotations{}}, s.pause)
+	}
+	if s.allowJobs {
+		s.registerJobs(server)
 	}
 	return server
 }

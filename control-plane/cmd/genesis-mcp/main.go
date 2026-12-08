@@ -16,7 +16,12 @@ func main() {
 	fs := flag.NewFlagSet("genesis-mcp", flag.ExitOnError)
 	addr := fs.String("connect", "127.0.0.1:8765", "Rust daemon loopback address")
 	allowMutations := fs.Bool("allow-mutations", false, "Expose bounded Step/Pause tools")
+	allowJobs := fs.Bool("allow-jobs", false, "Expose Rust-owned job tools (requires --allow-mutations)")
 	_ = fs.Parse(os.Args[1:])
+	if *allowJobs && !*allowMutations {
+		fmt.Fprintln(os.Stderr, "--allow-jobs requires --allow-mutations")
+		os.Exit(2)
+	}
 	if fs.NArg() != 0 {
 		fmt.Fprintln(os.Stderr, "unexpected positional arguments")
 		os.Exit(2)
@@ -34,7 +39,9 @@ func main() {
 		return c, c.Close, nil
 	}
 	s := mcpserver.New(open)
-	if *allowMutations {
+	if *allowJobs {
+		s = mcpserver.NewWithJobs(open)
+	} else if *allowMutations {
 		s = mcpserver.NewWithMutations(open)
 	}
 	if err := s.MCP().Run(context.Background(), &mcp.StdioTransport{MaxLineLength: 1 << 20}); err != nil {

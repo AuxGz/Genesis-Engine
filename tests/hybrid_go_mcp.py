@@ -39,7 +39,8 @@ def content_json(result: dict):
     raise RuntimeError('MCP result has no JSON content')
 
 
-def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli: Path | None) -> None:
+def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli: Path | None,
+        require_jobs: bool = False) -> None:
     config = (ROOT / 'experiments/phase1-aquatic.json').resolve(strict=True)
     with tempfile.TemporaryDirectory(prefix='hybrid-go-mcp-', dir=scratch) as tmp:
         fixture = Path(tmp)
@@ -111,34 +112,41 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
                 mcp_args = [go_mcp, '--connect', endpoint]
                 if require_mutations:
                     mcp_args.append('--allow-mutations')
-                server = subprocess.Popen(mcp_args, cwd=fixture, env=env,
-                                          stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                          stderr=subprocess.DEVNULL)
-                lines = queue.Queue(maxsize=128)
-                def pump():
+                if require_jobs:
+                    mcp_args.append('--allow-jobs')
+
+                def pump(proc, pending):
                     try:
-                        while raw := server.stdout.readline(2 * (1 << 20) + 1):
+                        while raw := proc.stdout.readline(2 * (1 << 20) + 1):
                             if len(raw) > 2 * (1 << 20) or not raw.endswith(b'\n'):
                                 break
-                            lines.put(raw.decode('utf-8', errors='strict'), timeout=1)
+                            pending.put(raw.decode('utf-8', errors='strict'), timeout=1)
                     except (OSError, UnicodeDecodeError, queue.Full):
                         pass
                     finally:
                         try:
-                            lines.put(None, timeout=1)
+                            pending.put(None, timeout=1)
                         except queue.Full:
                             pass
-                threading.Thread(target=pump, daemon=True).start()
 
-                init = call_mcp(server, lines, 'initialize', {
-                    'protocolVersion':PROTOCOL, 'capabilities':{},
-                    'clientInfo':{'name':'hybrid-go-mcp-qa','version':'1'}}, 1)
-                result = init.get('result', {})
-                assert result.get('protocolVersion') == PROTOCOL
-                info = result.get('serverInfo', {})
-                assert info.get('name') == 'genesis-mcp'
-                assert isinstance(info.get('version'), str) and info['version']
-                send(server, {'jsonrpc':'2.0','method':'notifications/initialized'})
+                def connect_mcp():
+                    nonlocal server, lines
+                    server = subprocess.Popen(mcp_args, cwd=fixture, env=env, stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+                    lines = queue.Queue(maxsize=128)
+                    threading.Thread(target=pump, args=(server, lines), daemon=True).start()
+                    init = call_mcp(server, lines, 'initialize', {
+                        'protocolVersion':PROTOCOL, 'capabilities':{},
+                        'clientInfo':{'name':'hybrid-go-mcp-qa','version':'1'}}, 1)
+                    result = init.get('result', {})
+                    assert result.get('protocolVersion') == PROTOCOL
+                    info = result.get('serverInfo', {})
+                    assert info.get('name') == 'genesis-mcp'
+                    assert isinstance(info.get('version'), str) and info['version']
+                    send(server, {'jsonrpc':'2.0','method':'notifications/initialized'})
+
+                lines = None
+                connect_mcp()
                 discovered = call_mcp(server, lines, 'tools/list', {}, 2)
                 tools = discovered.get('result', {}).get('tools')
                 assert isinstance(tools, list)
@@ -147,12 +155,17 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
                 names = {'session_list', 'session_status'}
                 if require_mutations:
                     names |= {'session_step', 'session_pause'}
+                if require_jobs:
+                    names |= {'session_job_start', 'session_job_status', 'session_job_cancel'}
                 assert set(by_name) == names
                 expected_schemas = {
                     'session_list': (set(), set()),
                     'session_status': ({'session_id'}, {'session_id'}),
                     'session_step': ({'session_id','expected_revision','ticks'}, {'session_id','expected_revision','ticks'}),
                     'session_pause': ({'session_id','expected_revision'}, {'session_id','expected_revision'}),
+                    'session_job_start': ({'session_id','expected_revision','ticks'}, {'session_id','expected_revision','ticks'}),
+                    'session_job_status': ({'job_id'}, {'job_id'}),
+                    'session_job_cancel': ({'job_id'}, {'job_id'}),
                 }
                 for name, (required, properties) in expected_schemas.items():
                     if name not in names:
@@ -231,6 +244,41 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
                     assert state(observed) == state(cli('status', '--id', sid))
                     assert state(observed)[:3] == (sid, '2', updated['revision'])
                     print('PASS: Go MCP observes Rust-authored committed tick 2/revision 2')
+
+                if require_jobs:
+                    base = cli('status', '--id', sid)
+                    isolated = cli('create', '--config', str(config))['session_id']
+                    unrelated = state(cli('status', '--id', isolated))
+                    started = mcp_tool('session_job_start', {'session_id':sid, 'expected_revision':base['revision'], 'ticks':10000}, 80)
+                    job_id = started['job_id']
+                    assert started['confirmed_ticks'] == '0' and started['state'] == 'RUNNING'
+                    assert isinstance(job_id, str) and job_id.isdecimal()
+                    job_args = {'job_id':job_id}
+                    server.stdin.close()
+                    assert server.wait(timeout=10) == 0
+                    server.stdout.close()
+                    connect_mcp()
+                    active = mcp_tool('session_job_status', job_args, 81)
+                    assert active['state'] == 'RUNNING' and active['session_id'] == sid
+                    cancelled = mcp_tool('session_job_cancel', job_args, 82)
+                    assert cancelled['state'] in {'CANCEL_REQUESTED', 'CANCELLED'}
+                    deadline = time.monotonic() + 15
+                    ident = 83
+                    while cancelled['state'] != 'CANCELLED' and time.monotonic() < deadline:
+                        cancelled = mcp_tool('session_job_status', job_args, ident)
+                        ident += 1
+                        time.sleep(0.03)
+                    assert cancelled['state'] == 'CANCELLED'
+                    count = int(cancelled['confirmed_ticks'])
+                    assert 0 < count < 10000
+                    job = cli('job-status', '--job-id', job_id)['data']
+                    assert job['job_id'] == job_id and job['state'] == 'CANCELLED' and job['confirmed_ticks'] == count
+                    final = state(cli('status', '--id', sid))
+                    assert int(final[1]) == int(base['tick']) + count
+                    time.sleep(0.25)
+                    assert state(cli('status', '--id', sid)) == final
+                    assert state(cli('status', '--id', isolated)) == unrelated
+                    print(f'PASS: Go MCP job survives stdio reconnect and cancels at {count}/10000; Rust parity and isolation')
             finally:
                 if server is not None:
                     server.terminate()
@@ -253,10 +301,13 @@ if __name__ == '__main__':
     parser.add_argument('--go-cli', type=executable)
     parser.add_argument('--scratch', type=Path, required=True)
     parser.add_argument('--require-mutations', action='store_true')
+    parser.add_argument('--require-jobs', action='store_true')
     args = parser.parse_args()
     scratch = args.scratch.resolve(strict=True)
     if not scratch.is_dir():
         parser.error('--scratch must be an existing directory')
     if args.go_cli and not args.require_mutations:
         parser.error('--go-cli requires --require-mutations')
-    run(args.rust, args.go_mcp, scratch, args.require_mutations, args.go_cli)
+    if args.require_jobs and not args.require_mutations:
+        parser.error('--require-jobs requires --require-mutations')
+    run(args.rust, args.go_mcp, scratch, args.require_mutations, args.go_cli, args.require_jobs)
