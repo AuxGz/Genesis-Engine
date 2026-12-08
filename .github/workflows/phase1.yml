@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 jobs:
-  cpu:
-    name: Format, Clippy, CPU tests
+  format:
+    name: Rust format check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +18,28 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - run: bash scripts/phase1-verify.sh all
+      - run: bash scripts/phase1-verify.sh fmt
+
+  clippy:
+    name: Strict Clippy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: bash scripts/phase1-verify.sh clippy
+
+  cpu:
+    name: CPU tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: bash scripts/phase1-verify.sh cpu
+      - run: python tests/phase1_kernel_stage_reference.py
 
   target-cuda:
     name: Optional named CUDA tests (target hardware only)

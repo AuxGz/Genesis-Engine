@@ -625,11 +625,12 @@ mod tests {
     fn uniform_field_remains_uniform() {
         let mut f = ScalarField::new(ctx(), [3, 2, 2], 0.15, &[2.0; 12]).unwrap();
         f.step().unwrap();
-        assert!(f
-            .read_bounded(12)
-            .unwrap()
-            .iter()
-            .all(|&v| (v - 2.0).abs() <= 1e-6));
+        assert!(
+            f.read_bounded(12)
+                .unwrap()
+                .iter()
+                .all(|&v| (v - 2.0).abs() <= 1e-6)
+        );
     }
 
     #[test]
