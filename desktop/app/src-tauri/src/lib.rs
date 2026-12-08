@@ -426,27 +426,33 @@ async fn cancel_session_job(job_id: String) -> Result<SessionJobStatus, String> 
 }
 
 #[tauri::command]
-async fn read_viewport_snapshot(session_id: String) -> Result<serde_json::Value, String> {
-    let number = session_id.strip_prefix('s').ok_or("Invalid session ID")?;
-    if !number
-        .parse::<u64>()
-        .is_ok_and(|id| id > 0 && id.to_string() == number)
-    {
+async fn read_viewport_snapshot(
+    session_id: String,
+    min_revision: String,
+) -> Result<viewport_observation::ViewportObservation, String> {
+    use viewport_observation as observation;
+    if !observation::valid_session_id(&session_id) {
         return Err("Invalid session ID".into());
     }
+    let revision = observation::canonical_decimal(&min_revision)
+        .filter(|revision| observation::valid_revision(*revision))
+        .ok_or("Invalid snapshot revision")?;
     tauri::async_runtime::spawn_blocking(move || {
-        checkpoint_local(vec![
+        let response = checkpoint_local(vec![
             "particle".into(),
             "snapshot".into(),
             "--id".into(),
-            session_id,
+            session_id.clone(),
             "--limit".into(),
-            "100".into(),
-        ])
+            observation::SNAPSHOT_LIMIT.to_string(),
+        ])?;
+        observation::decode_snapshot(response, &session_id, revision).map_err(str::to_string)
     })
     .await
     .map_err(|_| "Local viewport snapshot task failed".to_string())?
 }
+
+pub mod viewport_observation;
 
 #[cfg(windows)]
 mod native_viewport;

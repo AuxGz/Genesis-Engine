@@ -2,12 +2,54 @@
 import json
 import os
 from pathlib import Path
+import shutil
 import socket
 import subprocess
 import tempfile
 import time
 import ctypes as C
 from ctypes import wintypes as W
+
+
+def capture_webview(port, destination):
+    """Capture the isolated app's WebView, not whatever covers its window."""
+    import base64
+    import io
+    from urllib.parse import urlsplit
+    from urllib.request import ProxyHandler, build_opener
+
+    from PIL import Image
+    import websocket
+
+    table = subprocess.check_output(['netstat.exe', '-an'], text=True, timeout=5)
+    bindings = [row[1] for line in table.splitlines() if len(row := line.split()) >= 4
+                and row[0] == 'TCP' and row[1].endswith(f':{port}')
+                and row[2] in {'0.0.0.0:0', '[::]:0'}]
+    assert bindings == [f'127.0.0.1:{port}'], 'test WebView debugger must be loopback only'
+    opener = build_opener(ProxyHandler({}))
+    with opener.open(f'http://127.0.0.1:{port}/json/list', timeout=4) as response:
+        targets = json.load(response)
+    pages = [entry for entry in targets if entry.get('type') == 'page']
+    assert len(pages) == 1 and urlsplit(pages[0]['url']).hostname == 'tauri.localhost'
+    url = pages[0]['webSocketDebuggerUrl']
+    ws = urlsplit(url)
+    assert ws.scheme == 'ws' and ws.hostname == '127.0.0.1' and ws.port == port
+    client = websocket.create_connection(url, timeout=8, suppress_origin=True)
+    try:
+        client.send(json.dumps({'id':1,'method':'Page.captureScreenshot','params':{'format':'png','fromSurface':True}}))
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline:
+            reply = json.loads(client.recv())
+            if reply.get('id') == 1:
+                content = base64.b64decode(reply['result']['data'], validate=True)
+                with Image.open(io.BytesIO(content)) as image:
+                    assert image.width >= 400 and image.height >= 300 and image.format == 'PNG'
+                    assert any(lo != hi for lo, hi in image.convert('RGB').getextrema())
+                Path(destination).write_bytes(content)
+                return
+        raise RuntimeError('App WebView screenshot timed out')
+    finally:
+        client.close()
 
 
 def verify_child_viewport(pid):
@@ -69,7 +111,7 @@ def verify_child_viewport(pid):
     return surface
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / 'target/debug/genesis.exe'
+CLI = Path(os.environ.get('GENESIS_TEST_CLI_EXE', ROOT / 'target/debug/genesis.exe')).resolve(strict=True)
 APP = Path(os.environ.get('GENESIS_TEST_DESKTOP_EXE', ROOT / 'desktop/app/src-tauri/target/debug/genesis-desktop.exe')).resolve(strict=True)
 UI = r'''
 $ErrorActionPreference='Stop'
@@ -95,6 +137,24 @@ for ($i=0; $i -lt 24; $i++) {
   Start-Sleep -Milliseconds 350
 }
 if (!$ready) { throw 'Expected live tick was not displayed' }
+$cond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Select particle 0:1')
+$particle = $null
+for ($i=0; $i -lt 24 -and !$particle; $i++) {
+  $particle = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
+  if (!$particle) { Start-Sleep -Milliseconds 250 }
+}
+if (!$particle) { throw 'Committed particle identity was not displayed by the staged viewport' }
+$particle.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+$pos = $null
+for ($i=0; $i -lt 20 -and !$pos; $i++) {
+  $nodes=$win.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+  foreach ($node in $nodes) {
+    if ($node.Current.Name -like 'Position (SI): *') { $pos=$node.Current.Name.Substring(15); break }
+  }
+  if (!$pos) { Start-Sleep -Milliseconds 250 }
+}
+if (!$pos) { throw 'The staged particle did not expose its authoritative SI coordinates' }
+"OBSERVATION=$pos"
 $cond = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Step one tick')
 $step = $win.FindFirst([Windows.Automation.TreeScope]::Descendants, $cond)
 if (!$step -or !$step.Current.IsEnabled) { throw 'Step one tick button is not enabled' }
@@ -158,7 +218,7 @@ function Invoke-Named($name) {
 Invoke-Named 'Save'
 Invoke-Named 'Step one tick'
 $null=Wait-Named "Tick $($tick+1)"
-Invoke-Named 'Select particle 0:1'
+if (!(Find-Named '0:1')) { Invoke-Named 'Select particle 0:1' }
 $null=Wait-Named '0:1'
 Invoke-Named 'Zoom in'
 Invoke-Named 'Reset camera'
@@ -189,11 +249,19 @@ if ($env:GENESIS_TEST_JOB -eq '1') {
 }
 '''
 
-with tempfile.TemporaryDirectory(dir=ROOT / '.genesis-local/tmp') as home:
+with tempfile.TemporaryDirectory(dir=os.getenv('TMPDIR', str(ROOT / '.genesis-local/tmp'))) as home:
     with socket.socket() as sock:
         sock.bind(('127.0.0.1', 0))
         addr = f'127.0.0.1:{sock.getsockname()[1]}'
     env = dict(os.environ, LOCALAPPDATA=home, GENESIS_CLI_PATH=str(CLI), GENESIS_DAEMON_ADDR=addr, GENESIS_NATIVE_VIEWPORT_HOST='1', GENESIS_VULKAN_PRESENT_PROBE='1')
+    screenshot = os.environ.get('GENESIS_TEST_SCREENSHOT')
+    if screenshot:
+        with socket.socket() as probe:
+            probe.bind(('127.0.0.1', 0))
+            screenshot_port = probe.getsockname()[1]
+        env['WEBVIEW2_USER_DATA_FOLDER'] = str(Path(home) / 'isolated-webview')
+        env['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
+            f'--remote-debugging-address=127.0.0.1 --remote-debugging-port={screenshot_port}')
     daemon = subprocess.Popen([CLI, 'serve', '--listen', addr], cwd=ROOT, env=env, stdout=subprocess.DEVNULL)
     def call(*args):
         r = subprocess.run([CLI, *args, '--connect', addr, '--json'], cwd=ROOT, env=env, capture_output=True, timeout=10)
@@ -221,9 +289,21 @@ with tempfile.TemporaryDirectory(dir=ROOT / '.genesis-local/tmp') as home:
         start = call('session', 'step', '--id', sid, '--revision', str(spawn['revision']), '--ticks', '2')
         assert start['tick'] == '2'
         app = subprocess.Popen([APP], cwd=APP.parent, env=env)
-        subprocess.run(['powershell.exe', '-NoProfile', '-Command', UI], check=True,
-                       env=dict(env, GENESIS_TEST_PID=str(app.pid)), timeout=30)
+        smoke = subprocess.run(['powershell.exe', '-NoProfile', '-Command', UI], check=True,
+                               env=dict(env, GENESIS_TEST_PID=str(app.pid)), timeout=45,
+                               stdout=subprocess.PIPE, text=True)
+        expected = call('particle', 'inspect', '--id', sid, '--entity-id', '0:1')['data']['position_m']
+        positions = [line.removeprefix('OBSERVATION=') for line in smoke.stdout.splitlines()
+                     if line.startswith('OBSERVATION=')]
+        assert len(positions) == 1, 'expected one staged viewport observation'
+        from math import isclose
+        observed = list(map(float, positions[0].split(',')))
+        assert len(observed) == 3 and all(isclose(a, b, rel_tol=1e-12) for a, b in zip(observed, expected))
+        print('PASS: staged viewport renders stable particle identity and exact CLI SI coordinates')
+        assert 'PASS: native Step, Play, and Pause' in smoke.stdout
         viewport_hwnd = verify_child_viewport(app.pid)
+        if screenshot:
+            capture_webview(screenshot_port, screenshot)
         result = call('session', 'status', '--id', sid)
         ticks = int(result['tick']) - int(start['tick'])
         assert ticks >= 3 and result['revision'] == start['revision'] + ticks + 1 and result['data']['state'] == 'PAUSED', result
@@ -245,9 +325,12 @@ with tempfile.TemporaryDirectory(dir=ROOT / '.genesis-local/tmp') as home:
         time.sleep(.6)
         assert call('session', 'status', '--id', other['session_id'])['tick'] == other['tick']
         print(f'PASS: native job starts and cancels; {stopped} committed job ticks match CLI')
-        app.terminate()
+        user32 = C.WinDLL('user32')
+        user32.GetParent.restype = W.HWND
+        user32.PostMessageW.argtypes = (W.HWND, W.UINT, W.WPARAM, W.LPARAM)
+        assert user32.PostMessageW(user32.GetParent(viewport_hwnd), 0x0010, 0, 0)  # WM_CLOSE
         app.wait(timeout=10)
-        assert not C.WinDLL('user32').IsWindow(viewport_hwnd)
+        assert not user32.IsWindow(viewport_hwnd)
         assert call('session', 'status', '--id', sid)['tick'] == rows[sid]['tick']
         print(f"PASS: Pause held tick {result['tick']}; Save/Restore selected new session; source tick {rows[sid]['tick']} and restored tick {other['tick']}")
     finally:
@@ -256,3 +339,15 @@ with tempfile.TemporaryDirectory(dir=ROOT / '.genesis-local/tmp') as home:
             app.wait(timeout=10)
         daemon.terminate()
         daemon.wait(timeout=10)
+        if screenshot:
+            # WebView2 owns helper processes; allow its disposable profile files
+            # to unlock after closing the app. Never touch another profile.
+            webview = Path(home) / 'isolated-webview'
+            deadline = time.monotonic() + 15
+            while webview.exists():
+                try:
+                    shutil.rmtree(webview)
+                except PermissionError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.25)

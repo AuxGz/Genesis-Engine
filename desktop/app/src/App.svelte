@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { invoke } from '@tauri-apps/api/core';
   import WorldViewport, { type ViewportSnapshot } from './WorldViewport.svelte';
   import { initialConnection, pauseSession, readSessions, stepSession, saveCheckpoint, restoreCheckpoint, startSessionJob, readSessionJob, cancelSessionJob, type JobStatus, type SessionConnection } from './session';
@@ -41,10 +41,10 @@
   const connected = $derived(connection.state === 'connected');
   let renderSnapshot = $state<ViewportSnapshot | null>(null);
   let renderError = $state('');
-  type SnapshotWire = { session_id: string; tick: string; revision: number; data: {
-    world_extent_m: [number, number, number]; unit: string; count: number; truncated: boolean;
+  type SnapshotWire = { version: 1; session_id: string; tick: string; revision: string;
+    bounds_m: { min: [number, number, number]; max: [number, number, number] }; truncated: boolean;
     particles: { entity_id: string; position_m: [number, number, number]; radius_m: number }[];
-  } };
+  };
   const viewportSession = $derived(connection.state === 'connected' ? connection.session.session_id : null);
   const viewportRevision = $derived(connection.state === 'connected' ? connection.session.revision : null);
   $effect(() => {
@@ -52,16 +52,21 @@
     const revision = viewportRevision;
     let current = true;
     if (sessionId === null || revision === null) { renderSnapshot = null; renderError = ''; return; }
-    const xyz = ([x, y, z]: [number, number, number]) => ({ x, y, z });
-    void invoke<SnapshotWire>('read_viewport_snapshot', { sessionId }).then(response => {
-      if (!current) return;
-      const d = response.data;
-      if (response.session_id !== sessionId || BigInt(response.revision) < BigInt(revision) || d.unit !== 'm' || d.particles.length !== d.count || d.count > 100 || d.world_extent_m.length !== 3 || !d.world_extent_m.every(n => Number.isFinite(n) && n > 0)) throw new Error('Invalid staged viewport response');
-      renderSnapshot = { sessionId, tick: response.tick, revision: String(response.revision),
-        worldBounds: { min: { x: 0, y: 0, z: 0 }, max: xyz(d.world_extent_m) }, truncated: d.truncated,
-        particles: d.particles.map(p => ({ id: p.entity_id, position: xyz(p.position_m), radius: p.radius_m })) };
+    untrack(() => {
+      if (renderSnapshot?.sessionId !== sessionId) renderSnapshot = null;
       renderError = '';
-    }).catch(() => { if (current) renderError = 'Particle view unavailable.'; });
+    });
+    const xyz = ([x, y, z]: [number, number, number]) => ({ x, y, z });
+    void invoke<SnapshotWire>('read_viewport_snapshot', { sessionId, minRevision: revision }).then(response => {
+      if (!current) return;
+      if (response.version !== 1 || response.session_id !== sessionId || BigInt(response.revision) < BigInt(revision)) throw new Error('Invalid staged viewport response');
+      renderSnapshot = { sessionId, tick: response.tick, revision: response.revision,
+        worldBounds: { min: xyz(response.bounds_m.min), max: xyz(response.bounds_m.max) }, truncated: response.truncated,
+        particles: response.particles.map(p => ({ id: p.entity_id, position: xyz(p.position_m), radius: p.radius_m })) };
+      renderError = '';
+    }).catch(() => {
+      if (current) { renderSnapshot = null; renderError = 'Particle view unavailable.'; }
+    });
     return () => { current = false; };
   });
   function scheduleJobPoll(jobId: string) {

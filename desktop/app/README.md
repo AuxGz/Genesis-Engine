@@ -1,6 +1,6 @@
 # GENESIS desktop shell
 
-World-first Tauri v2 + Svelte 5 + TypeScript + Vite shell. Current UI is intentionally disconnected: it contains no renderer, simulation session, world data, or fake telemetry. Session controls stay disabled until native session integration exists. `src/session.ts` defines the provisional typed binding contract; lifecycle values follow the Phase 1 session states.
+Tauri v2 + Svelte 5 + TypeScript desktop client for the Rust daemon. On Windows, the UI reads and controls a real daemon-owned session. The visible particle viewport is a bounded, CPU-staged observation, not the final native CUDA–Vulkan renderer. The optional native child surface is diagnostic only.
 
 ## Prerequisites
 
@@ -8,7 +8,7 @@ World-first Tauri v2 + Svelte 5 + TypeScript + Vite shell. Current UI is intenti
 - Rust stable toolchain
 - Tauri v2 platform prerequisites (Windows: Microsoft C++ Build Tools and WebView2 Runtime)
 
-## Install and run (when ready)
+## Build and connect
 
 From `desktop/app/`:
 
@@ -23,8 +23,10 @@ Build frontend and desktop bundle:
 npm run tauri build
 ```
 
-`npm run build` checks Svelte and builds the frontend with Vite; verified successfully. Tailwind CSS v4 is wired through `@tailwindcss/vite` and imported from `src/styles.css`. Current viewport is an intentional disconnected shell: it contains no renderer, simulation session, world data, or fake telemetry. Session controls stay disabled until native session integration exists. This wave does not build Tauri native Rust.
+`npm run build` checks Svelte and builds Vite. The verified native development build uses `cargo +stable-x86_64-pc-windows-gnullvm build --locked --manifest-path desktop/app/src-tauri/Cargo.toml --bin genesis-desktop` from the repository root, with LLVM-MinGW `clang`. Pass the absolute Rust CLI path in `GENESIS_CLI_PATH` and the running daemon's `127.0.0.1:<port>` in `GENESIS_DAEMON_ADDR`. Run both under the same Windows profile so DPAPI can load the daemon credential.
 
 ## Ownership boundary
 
-All files here belong to desktop app. Native session bridge and actual world viewport remain future work; no renderer, engine, CLI, daemon or shared API files modified.
+The daemon remains authoritative. `read_viewport_snapshot` returns a versioned SI observation with canonical string tick/revision, session ID, Cartesian bounds, stable entity handles, truncation, and up to 100 sphere records. The Rust adapter rejects incompatible, mismatched or stale replies before handing them to Svelte. The WebView uses a 2D projection of the 3D positions, not a native 3D draw. Closing Tauri does not close the daemon.
+
+Run `tests/desktop_session_status.py` with the exact binaries in `GENESIS_TEST_CLI_EXE` and `GENESIS_TEST_DESKTOP_EXE`, plus project-local `TMPDIR`. Optional `GENESIS_TEST_SCREENSHOT` captures the isolated test WebView through a temporary loopback DevTools endpoint; it does not enable debugging in normal app startup. That image demonstrates staged presentation only. No CPU position staging is allowed in the separate path claimed as zero-copy.
