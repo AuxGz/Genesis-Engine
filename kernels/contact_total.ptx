@@ -1,0 +1,13 @@
+.version 7.0
+.target sm_70
+.address_size 64
+.visible .entry contact_total(.param .u64 counts,.param .u64 total,.param .u32 active)
+{
+ .reg .pred %p; .reg .u32 %r<6>; .reg .u64 %rd<6>;
+ ld.param.u32 %r0,[active]; mov.u32 %r1,%ctaid.x; mov.u32 %r2,%ntid.x; mov.u32 %r3,%tid.x;
+ mad.lo.u32 %r4,%r1,%r2,%r3; setp.ge.u32 %p,%r4,%r0; @%p ret;
+ ld.param.u64 %rd0,[counts]; mul.wide.u32 %rd1,%r4,4; add.u64 %rd1,%rd0,%rd1;
+ ld.global.u32 %r5,[%rd1]; setp.eq.u32 %p,%r5,0; @%p ret;
+ ld.param.u64 %rd2,[total]; cvt.u64.u32 %rd3,%r5;
+ atom.global.add.u64 %rd4,[%rd2],%rd3; ret;
+}

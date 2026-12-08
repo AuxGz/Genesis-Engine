@@ -1,0 +1,19 @@
+.version 7.8
+.target sm_89
+.address_size 64
+.visible .entry reference(.param .u64 src,.param .u64 dst,.param .u32 n){
+.reg .u64 %a<5>; .reg .u32 %r<10>; .reg .pred %p;
+mov.u32 %r0,%ctaid.x; mov.u32 %r1,%ntid.x; mov.u32 %r2,%tid.x; mad.lo.u32 %r3,%r0,%r1,%r2; ld.param.u32 %r4,[n]; setp.ge.u32 %p,%r3,%r4; @%p ret;
+ld.param.u64 %a0,[src]; ld.param.u64 %a1,[dst]; cvt.u64.u32 %a2,%r3; add.u64 %a1,%a1,%a2;
+add.u64 %a0,%a0,%a2; ld.global.u8 %r5,[%a0];
+st.global.u8 [%a1],%r5; ret;
+}
+.visible .entry packed(.param .u64 src,.param .u64 dst,.param .u32 n){
+.reg .u64 %a<5>; .reg .u32 %r<10>; .reg .pred %p;
+mov.u32 %r0,%ctaid.x; mov.u32 %r1,%ntid.x; mov.u32 %r2,%tid.x; mad.lo.u32 %r3,%r0,%r1,%r2; ld.param.u32 %r4,[n]; setp.ge.u32 %p,%r3,%r4; @%p ret;
+ld.param.u64 %a0,[src]; ld.param.u64 %a1,[dst]; cvt.u64.u32 %a2,%r3; add.u64 %a1,%a1,%a2;
+shr.u64 %a2,%a2,1;
+add.u64 %a0,%a0,%a2; ld.global.u8 %r5,[%a0];
+and.b32 %r6,%r3,1; shl.b32 %r6,%r6,2; shr.u32 %r5,%r5,%r6; and.b32 %r5,%r5,15;
+st.global.u8 [%a1],%r5; ret;
+}

@@ -1,0 +1,88 @@
+.version 7.0
+.target sm_70
+.address_size 64
+.visible .entry overlap_preflight(
+    .param .u64 planes,
+    .param .u32 capacity,
+    .param .u32 live,
+    .param .f32 proposed_x,
+    .param .f32 proposed_y,
+    .param .f32 proposed_z,
+    .param .f32 proposed_radius,
+    .param .u64 output
+)
+{
+.reg .pred %p<6>;
+.reg .b32 %r<8>;
+.reg .b64 %rd<12>;
+.reg .f32 %f<9>;
+.reg .f64 %d<9>;
+ld.param.u64 %rd1, [planes];
+ld.param.u32 %r1, [capacity];
+ld.param.u32 %r2, [live];
+ld.param.f32 %f1, [proposed_x];
+ld.param.f32 %f2, [proposed_y];
+ld.param.f32 %f3, [proposed_z];
+ld.param.f32 %f4, [proposed_radius];
+ld.param.u64 %rd2, [output];
+mov.u32 %r3, %tid.x;
+mov.u32 %r4, %ctaid.x;
+mov.u32 %r5, %ntid.x;
+mad.lo.u32 %r3, %r4, %r5, %r3;
+setp.ne.u32 %p1, %r3, 0;
+@%p1 bra DONE;
+mov.u32 %r7, 0;
+st.global.u32 [%rd2], %r7;
+cvt.u64.u32 %rd3, %r1;
+mul.lo.u64 %rd4, %rd3, 4;
+cvt.f64.f32 %d1, %f1;
+cvt.f64.f32 %d2, %f2;
+cvt.f64.f32 %d3, %f3;
+cvt.f64.f32 %d4, %f4;
+mov.u32 %r6, 0;
+LOOP:
+setp.ge.u32 %p2, %r6, %r2;
+@%p2 bra DONE;
+cvt.u64.u32 %rd5, %r6;
+mul.lo.u64 %rd5, %rd5, 4;
+// x at plane 0
+add.u64 %rd6, %rd1, %rd5;
+ld.global.f32 %f5, [%rd6];
+// y at plane 1
+add.u64 %rd7, %rd1, %rd4;
+add.u64 %rd7, %rd7, %rd5;
+ld.global.f32 %f6, [%rd7];
+// z at plane 2
+mul.lo.u64 %rd8, %rd4, 2;
+add.u64 %rd8, %rd1, %rd8;
+add.u64 %rd8, %rd8, %rd5;
+ld.global.f32 %f7, [%rd8];
+// radius at plane 6
+mul.lo.u64 %rd9, %rd4, 6;
+add.u64 %rd9, %rd1, %rd9;
+add.u64 %rd9, %rd9, %rd5;
+ld.global.f32 %f8, [%rd9];
+cvt.f64.f32 %d5, %f5;
+cvt.f64.f32 %d6, %f6;
+cvt.f64.f32 %d7, %f7;
+cvt.f64.f32 %d8, %f8;
+sub.f64 %d5, %d5, %d1;
+sub.f64 %d6, %d6, %d2;
+sub.f64 %d7, %d7, %d3;
+mul.f64 %d5, %d5, %d5;
+mul.f64 %d6, %d6, %d6;
+mul.f64 %d7, %d7, %d7;
+add.f64 %d5, %d5, %d6;
+add.f64 %d5, %d5, %d7;
+add.f64 %d8, %d8, %d4;
+mul.f64 %d8, %d8, %d8;
+setp.lt.f64 %p3, %d5, %d8;
+@%p3 bra HIT;
+add.u32 %r6, %r6, 1;
+bra LOOP;
+HIT:
+mov.u32 %r7, 1;
+st.global.u32 [%rd2], %r7;
+DONE:
+ret;
+}

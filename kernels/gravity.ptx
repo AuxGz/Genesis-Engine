@@ -1,0 +1,33 @@
+.version 7.0
+.target sm_70
+.address_size 64
+.visible .entry gravity_update(.param .u64 p,.param .u32 cap,.param .u32 live,.param .f32 dt,.param .f32 ax,.param .f32 ay,.param .f32 az)
+{
+.reg .pred %p1;
+.reg .b32 %r<6>;
+.reg .b64 %rd<5>;
+.reg .f32 %f<16>;
+ld.param.u64 %rd1,[p]; ld.param.u32 %r1,[cap]; ld.param.u32 %r2,[live];
+ld.param.f32 %f1,[dt]; ld.param.f32 %f2,[ax]; ld.param.f32 %f3,[ay]; ld.param.f32 %f4,[az];
+mov.u32 %r3,%tid.x; mov.u32 %r4,%ctaid.x; mov.u32 %r5,%ntid.x; mad.lo.u32 %r3,%r4,%r5,%r3;
+setp.ge.u32 %p1,%r3,%r2; @%p1 bra DONE;
+cvt.u64.u32 %rd2,%r3; mul.lo.u64 %rd2,%rd2,4;
+mul.wide.u32 %rd3,%r1,12;
+mul.f32 %f10,%f1,%f1; mul.f32 %f10,%f10,0f3F000000;
+// X
+add.u64 %rd4,%rd1,%rd2; ld.global.f32 %f5,[%rd4];
+add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f32 %f6,[%rd4];
+fma.rn.f32 %f7,%f2,%f1,%f6; mul.f32 %f8,%f6,%f1; fma.rn.f32 %f8,%f2,%f10,%f8; add.f32 %f8,%f8,%f5; st.global.f32 [%rd4],%f7;
+sub.u64 %rd4,%rd4,%rd3; st.global.f32 [%rd4],%f8;
+// Y
+mul.wide.u32 %rd3,%r1,4; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f32 %f5,[%rd4];
+mul.wide.u32 %rd3,%r1,16; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f32 %f6,[%rd4];
+fma.rn.f32 %f7,%f3,%f1,%f6; mul.f32 %f8,%f6,%f1; fma.rn.f32 %f8,%f3,%f10,%f8; add.f32 %f8,%f8,%f5; st.global.f32 [%rd4],%f7;
+mul.wide.u32 %rd3,%r1,4; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; st.global.f32 [%rd4],%f8;
+// Z
+mul.wide.u32 %rd3,%r1,8; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f32 %f5,[%rd4];
+mul.wide.u32 %rd3,%r1,20; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f32 %f6,[%rd4];
+fma.rn.f32 %f7,%f4,%f1,%f6; mul.f32 %f8,%f6,%f1; fma.rn.f32 %f8,%f4,%f10,%f8; add.f32 %f8,%f8,%f5; st.global.f32 [%rd4],%f7;
+mul.wide.u32 %rd3,%r1,8; add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; st.global.f32 [%rd4],%f8;
+DONE: ret;
+}

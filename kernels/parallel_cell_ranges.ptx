@@ -1,0 +1,96 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+.visible .entry parallel_cell_ranges(
+ .param .u64 keys, .param .u64 range_end,
+ .param .u32 active, .param .u32 stride)
+{
+ .reg .pred %p<16>;
+ .reg .b32 %r<24>;
+ .reg .b64 %rd<20>;
+ ld.param.u64 %rd1,[keys];
+ ld.param.u64 %rd2,[range_end];
+ ld.param.u32 %r1,[active];
+ ld.param.u32 %r2,[stride];
+ mov.u32 %r3,%tid.x;
+ mov.u32 %r4,%ctaid.x;
+ mov.u32 %r5,%ntid.x;
+ mad.lo.u32 %r6,%r4,%r5,%r3;
+ mul.wide.u32 %rd3,%r6,4;
+ add.u64 %rd4,%rd2,%rd3;
+ setp.ge.u32 %p1,%r6,%r2;
+ @%p1 bra DONE;
+ st.global.u32 [%rd4],0;
+ setp.ge.u32 %p1,%r6,%r1;
+ @%p1 bra DONE;
+ setp.eq.u32 %p1,%r6,0;
+ @%p1 bra START;
+ sub.u32 %r7,%r6,1;
+ // Compare previous key to this key; only key starts search upper bound.
+ mov.u32 %r8,0;
+COMPARE_PREV:
+ mul.wide.u32 %rd5,%r8,%r2;
+ shl.b64 %rd5,%rd5,2;
+ add.u64 %rd6,%rd1,%rd5;
+ mul.wide.u32 %rd7,%r7,4;
+ add.u64 %rd8,%rd6,%rd7;
+ ld.global.s32 %r9,[%rd8];
+ mul.wide.u32 %rd9,%r8,%r2;
+ shl.b64 %rd9,%rd9,2;
+ add.u64 %rd10,%rd1,%rd9;
+ mul.wide.u32 %rd11,%r6,4;
+ add.u64 %rd12,%rd10,%rd11;
+ ld.global.s32 %r10,[%rd12];
+ setp.lt.s32 %p2,%r9,%r10;
+ @%p2 bra START;
+ setp.gt.s32 %p2,%r9,%r10;
+ @%p2 bra DONE;
+ add.u32 %r8,%r8,1;
+ setp.lt.u32 %p2,%r8,3;
+ @%p2 bra COMPARE_PREV;
+ bra DONE;
+START:
+ mov.u32 %r11,%r6;
+ add.u32 %r12,%r6,1;
+ mov.u32 %r13,%r1;
+SEARCH:
+ setp.ge.u32 %p1,%r12,%r13;
+ @%p1 bra FINISH;
+ add.u32 %r14,%r12,%r13;
+ shr.u32 %r14,%r14,1;
+ mov.u32 %r8,0;
+COMPARE_MID:
+ mul.wide.u32 %rd5,%r8,%r2;
+ shl.b64 %rd5,%rd5,2;
+ add.u64 %rd6,%rd1,%rd5;
+ mul.wide.u32 %rd7,%r14,4;
+ add.u64 %rd8,%rd6,%rd7;
+ ld.global.s32 %r9,[%rd8];
+ mul.wide.u32 %rd9,%r8,%r2;
+ shl.b64 %rd9,%rd9,2;
+ add.u64 %rd10,%rd1,%rd9;
+ mul.wide.u32 %rd11,%r6,4;
+ add.u64 %rd12,%rd10,%rd11;
+ ld.global.s32 %r10,[%rd12];
+ setp.lt.s32 %p2,%r9,%r10;
+ @%p2 bra KEY_LESS;
+ setp.gt.s32 %p2,%r9,%r10;
+ @%p2 bra KEY_GREATER;
+ add.u32 %r8,%r8,1;
+ setp.lt.u32 %p2,%r8,3;
+ @%p2 bra COMPARE_MID;
+ // Equal key: upper-bound search moves right.
+ add.u32 %r12,%r14,1;
+ bra SEARCH;
+KEY_LESS:
+ add.u32 %r12,%r14,1;
+ bra SEARCH;
+KEY_GREATER:
+ mov.u32 %r13,%r14;
+ bra SEARCH;
+FINISH:
+ st.global.u32 [%rd4],%r12;
+DONE:
+ ret;
+}

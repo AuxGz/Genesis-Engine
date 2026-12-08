@@ -1,0 +1,21 @@
+[package]
+name = "genesis-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "genesis"
+path = "src/main.rs"
+
+[target.'cfg(windows)'.dependencies]
+ipc-auth = { path = "../../experiments/ipc-auth" }
+serde.workspace = true
+
+[dependencies]
+genesis-core = { path = "../genesis-core" }
+genesis-engine = { path = "../genesis-engine" }
+serde_json.workspace = true
+hmac = "=0.12.1"
+sha2 = "=0.10.9"
+getrandom = "=0.3.4"

@@ -1,0 +1,41 @@
+.version 7.0
+.target sm_70
+.address_size 64
+// 27 signed neighboring keys per active lane. validity=0 on checked i32 overflow.
+.visible .entry neighbor_cells(
+ .param .u64 keys, .param .u64 queries, .param .u64 valid,
+ .param .u32 active, .param .u32 stride, .param .u32 total)
+{
+ .reg .pred %p<6>;
+ .reg .s32 %r<12>;
+ .reg .u32 %u<10>;
+ .reg .u64 %rd<12>;
+ ld.param.u32 %u0,[total];
+ mov.u32 %u1,%ctaid.x; mov.u32 %u2,%ntid.x; mov.u32 %u3,%tid.x;
+ mad.lo.u32 %u4,%u1,%u2,%u3;
+ setp.ge.u32 %p0,%u4,%u0; @%p0 ret;
+ ld.param.u32 %u5,[active]; ld.param.u32 %u6,[stride];
+ ld.param.u64 %rd0,[keys]; ld.param.u64 %rd1,[queries]; ld.param.u64 %rd2,[valid];
+ div.u32 %u7,%u4,27; rem.u32 %u8,%u4,27;
+ mul.wide.u32 %rd3,%u7,4; mul.wide.u32 %rd4,%u6,4; mul.wide.u32 %rd5,%u4,4;
+ mul.wide.u32 %rd6,%u0,4;
+ add.u64 %rd7,%rd0,%rd3; ld.global.s32 %r0,[%rd7];
+ add.u64 %rd7,%rd7,%rd4; ld.global.s32 %r1,[%rd7];
+ add.u64 %rd7,%rd7,%rd4; ld.global.s32 %r2,[%rd7];
+ // Stencil order: x fastest, then y, then z; offsets -1,0,+1.
+ rem.u32 %u9,%u8,3; cvt.s32.u32 %r3,%u9; add.s32 %r3,%r3,-1;
+ div.u32 %u9,%u8,3; rem.u32 %u9,%u9,3; cvt.s32.u32 %r4,%u9; add.s32 %r4,%r4,-1;
+ div.u32 %u9,%u8,9; cvt.s32.u32 %r5,%u9; add.s32 %r5,%r5,-1;
+ add.s32 %r6,%r0,%r3; add.s32 %r7,%r1,%r4; add.s32 %r8,%r2,%r5;
+ // Signed overflow iff adding +/-1 crosses signed boundary.
+ mov.u32 %u9,1;
+ setp.lt.s32 %p1,%r0,0; setp.eq.s32 %p2,%r3,-1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r0,0x80000000; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.gt.s32 %p1,%r0,0; setp.eq.s32 %p2,%r3,1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r0,0x7fffffff; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.lt.s32 %p1,%r1,0; setp.eq.s32 %p2,%r4,-1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r1,0x80000000; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.gt.s32 %p1,%r1,0; setp.eq.s32 %p2,%r4,1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r1,0x7fffffff; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.lt.s32 %p1,%r2,0; setp.eq.s32 %p2,%r5,-1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r2,0x80000000; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.gt.s32 %p1,%r2,0; setp.eq.s32 %p2,%r5,1; and.pred %p1,%p1,%p2; setp.eq.s32 %p2,%r2,0x7fffffff; and.pred %p1,%p1,%p2; @%p1 mov.u32 %u9,0;
+ setp.eq.u32 %p3,%u9,0; @%p3 mov.s32 %r6,0; @%p3 mov.s32 %r7,0; @%p3 mov.s32 %r8,0;
+ add.u64 %rd8,%rd1,%rd5; st.global.s32 [%rd8],%r6; add.u64 %rd8,%rd8,%rd6; st.global.s32 [%rd8],%r7; add.u64 %rd8,%rd8,%rd6; st.global.s32 [%rd8],%r8;
+ add.u64 %rd9,%rd2,%rd5; st.global.u32 [%rd9],%u9; ret;
+}

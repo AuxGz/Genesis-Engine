@@ -1,0 +1,50 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// Reflect FP64 SoA state [x,y,z,vx,vy,vz] inside closed center bounds.
+// Host must pass finite lo/hi with lo < hi on each axis; bounds already include radius.
+// Initial positions must lie inside bounds; dt finite and nonnegative; arithmetic bounded.
+.visible .entry reflect_box(
+ .param .u64 state, .param .u32 capacity, .param .u32 live, .param .f64 dt,
+ .param .f64 lx, .param .f64 ly, .param .f64 lz,
+ .param .f64 hx, .param .f64 hy, .param .f64 hz)
+{
+ .reg .pred %p<8>;
+ .reg .b32 %r<8>;
+ .reg .b64 %rd<12>;
+ .reg .f64 %fd<24>;
+ ld.param.u64 %rd1,[state];
+ ld.param.u32 %r1,[capacity];
+ ld.param.u32 %r2,[live];
+ mov.u32 %r3,%tid.x; mov.u32 %r4,%ctaid.x; mov.u32 %r5,%ntid.x;
+ mad.lo.u32 %r3,%r4,%r5,%r3;
+ setp.ge.u32 %p1,%r3,%r2; @%p1 bra DONE;
+ ld.param.f64 %fd1,[dt];
+ ld.param.f64 %fd2,[lx]; ld.param.f64 %fd3,[ly]; ld.param.f64 %fd4,[lz];
+ ld.param.f64 %fd5,[hx]; ld.param.f64 %fd6,[hy]; ld.param.f64 %fd7,[hz];
+ cvt.u64.u32 %rd2,%r3; mul.lo.u64 %rd2,%rd2,8;
+ mul.wide.u32 %rd3,%r1,8;
+ // Apply one separable analytic triangular-wave reflection per coordinate.
+ // Repeat axis block with matching bound and velocity plane.
+ add.u64 %rd4,%rd1,%rd2; ld.global.f64 %fd8,[%rd4];
+ add.u64 %rd5,%rd4,%rd3; mul.wide.u32 %rd6,%r1,3; mul.lo.u64 %rd6,%rd6,8; add.u64 %rd5,%rd5,%rd6; ld.global.f64 %fd9,[%rd5];
+ mul.f64 %fd10,%fd9,%fd1; add.f64 %fd11,%fd8,%fd10; sub.f64 %fd12,%fd11,%fd2; sub.f64 %fd13,%fd5,%fd2; div.rn.f64 %fd14,%fd12,%fd13; cvt.rmi.f64.f64 %fd15,%fd14; sub.f64 %fd16,%fd14,%fd15; cvt.rni.s64.f64 %rd7,%fd15; and.b64 %rd8,%rd7,1; setp.ne.u64 %p2,%rd8,0;
+ mul.f64 %fd17,%fd16,%fd13; add.f64 %fd18,%fd2,%fd17; sub.f64 %fd19,%fd5,%fd17; selp.f64 %fd20,%fd19,%fd18,%p2; st.global.f64 [%rd4],%fd20;
+ neg.f64 %fd21,%fd9; selp.f64 %fd22,%fd21,%fd9,%p2; st.global.f64 [%rd5],%fd22;
+ // Y
+ add.u64 %rd4,%rd1,%rd3; add.u64 %rd4,%rd4,%rd2; ld.global.f64 %fd8,[%rd4];
+ mul.wide.u32 %rd6,%r1,4; mul.lo.u64 %rd6,%rd6,8; add.u64 %rd5,%rd1,%rd6; add.u64 %rd5,%rd5,%rd2; ld.global.f64 %fd9,[%rd5];
+ mul.f64 %fd10,%fd9,%fd1; add.f64 %fd11,%fd8,%fd10; sub.f64 %fd12,%fd11,%fd3; sub.f64 %fd13,%fd6,%fd3; // replaced below: load upper y into fd23
+ ld.param.f64 %fd23,[hy]; sub.f64 %fd13,%fd23,%fd3; div.rn.f64 %fd14,%fd12,%fd13; cvt.rmi.f64.f64 %fd15,%fd14; sub.f64 %fd16,%fd14,%fd15; cvt.rni.s64.f64 %rd7,%fd15; and.b64 %rd8,%rd7,1; setp.ne.u64 %p2,%rd8,0;
+ mul.f64 %fd17,%fd16,%fd13; add.f64 %fd18,%fd3,%fd17; sub.f64 %fd19,%fd23,%fd17; selp.f64 %fd20,%fd19,%fd18,%p2; st.global.f64 [%rd4],%fd20;
+ neg.f64 %fd21,%fd9; selp.f64 %fd22,%fd21,%fd9,%p2; st.global.f64 [%rd5],%fd22;
+ // Z
+ mul.wide.u32 %rd6,%r1,2; mul.lo.u64 %rd6,%rd6,8; add.u64 %rd4,%rd1,%rd6; add.u64 %rd4,%rd4,%rd2; ld.global.f64 %fd8,[%rd4];
+ mul.wide.u32 %rd6,%r1,5; mul.lo.u64 %rd6,%rd6,8; add.u64 %rd5,%rd1,%rd6; add.u64 %rd5,%rd5,%rd2; ld.global.f64 %fd9,[%rd5];
+ mul.f64 %fd10,%fd9,%fd1; add.f64 %fd11,%fd8,%fd10; sub.f64 %fd12,%fd11,%fd4; sub.f64 %fd13,%fd6,%fd4; // load upper z
+ ld.param.f64 %fd23,[hz]; sub.f64 %fd13,%fd23,%fd4; div.rn.f64 %fd14,%fd12,%fd13; cvt.rmi.f64.f64 %fd15,%fd14; sub.f64 %fd16,%fd14,%fd15; cvt.rni.s64.f64 %rd7,%fd15; and.b64 %rd8,%rd7,1; setp.ne.u64 %p2,%rd8,0;
+ mul.f64 %fd17,%fd16,%fd13; add.f64 %fd18,%fd4,%fd17; sub.f64 %fd19,%fd23,%fd17; selp.f64 %fd20,%fd19,%fd18,%p2; st.global.f64 [%rd4],%fd20;
+ neg.f64 %fd21,%fd9; selp.f64 %fd22,%fd21,%fd9,%p2; st.global.f64 [%rd5],%fd22;
+DONE: ret;
+}

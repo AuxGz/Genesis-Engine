@@ -1,0 +1,9 @@
+[package]
+name = "m6-shader-gen"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+naga = { version = "=24.0.0", features = ["wgsl-in", "spv-out"] }

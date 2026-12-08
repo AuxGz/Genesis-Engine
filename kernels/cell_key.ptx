@@ -1,0 +1,65 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// Generate exact, deterministic cell tuple keys as three signed-i32 SoA planes.
+// Inputs are finite FP32 xyz SoA planes. cell_width must be finite and > 0.
+// Safe cell range per axis: [-2147483648, 2147483520] (largest FP32 below
+// 2^31); callers must ensure floor(position / cell_width) lies in this range.
+// The complete key is the ordered tuple (cell_x, cell_y, cell_z), 96 bits;
+// no hash or packed integer truncates coordinates. Inactive [live, capacity)
+// output slots remain untouched.
+.visible .entry cell_key(
+    .param .u64 positions,
+    .param .u64 keys,
+    .param .u32 capacity,
+    .param .u32 live,
+    .param .f32 cell_width)
+{
+    .reg .pred %p<2>;
+    .reg .b32 %r<7>;
+    .reg .b64 %rd<8>;
+    .reg .f32 %f<5>;
+    ld.param.u64 %rd1, [positions];
+    ld.param.u64 %rd2, [keys];
+    ld.param.u32 %r1, [capacity];
+    ld.param.u32 %r2, [live];
+    ld.param.f32 %f1, [cell_width];
+    mov.u32 %r3, %tid.x;
+    mov.u32 %r4, %ctaid.x;
+    mov.u32 %r5, %ntid.x;
+    mad.lo.u32 %r3, %r4, %r5, %r3;
+    setp.ge.u32 %p1, %r3, %r2;
+    @%p1 bra DONE;
+    cvt.u64.u32 %rd3, %r3;
+    mul.lo.u64 %rd3, %rd3, 4;
+    mul.wide.u32 %rd4, %r1, 4;
+    mul.wide.u32 %rd5, %r1, 8;
+    // X
+    add.u64 %rd6, %rd1, %rd3;
+    ld.global.f32 %f2, [%rd6];
+    div.rn.f32 %f3, %f2, %f1;
+    cvt.rmi.s32.f32 %r6, %f3;
+    add.u64 %rd7, %rd2, %rd3;
+    st.global.s32 [%rd7], %r6;
+    // Y
+    add.u64 %rd6, %rd1, %rd4;
+    add.u64 %rd6, %rd6, %rd3;
+    ld.global.f32 %f2, [%rd6];
+    div.rn.f32 %f3, %f2, %f1;
+    cvt.rmi.s32.f32 %r6, %f3;
+    add.u64 %rd7, %rd2, %rd4;
+    add.u64 %rd7, %rd7, %rd3;
+    st.global.s32 [%rd7], %r6;
+    // Z
+    add.u64 %rd6, %rd1, %rd5;
+    add.u64 %rd6, %rd6, %rd3;
+    ld.global.f32 %f2, [%rd6];
+    div.rn.f32 %f3, %f2, %f1;
+    cvt.rmi.s32.f32 %r6, %f3;
+    add.u64 %rd7, %rd2, %rd5;
+    add.u64 %rd7, %rd7, %rd3;
+    st.global.s32 [%rd7], %r6;
+DONE:
+    ret;
+}

@@ -1,0 +1,78 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// Bounded single-axis FP32 SoA arena wall reflection after drift.
+// state layout: x[capacity], y[], z[], vx[], vy[], vz[], radius[], mass[]
+// This kernel touches only one selected position/velocity plane and atomically
+// ORs rejection codes into one shared status word (1 geometry, 2 too-far).
+// Host supplies valid axis (0..2), capacity, live <= capacity, and explicit grid
+// ceil(live/threads) with nonzero threads; every lane bounds-checks i < live.
+// lo/hi are physical bounds; each sphere insets by its radius.
+// Input has already drifted, and excursions beyond one usable width are rejected.
+.visible .entry reflect_axis(
+ .param .u64 state, .param .u64 status,
+ .param .u32 capacity, .param .u32 live, .param .u32 axis,
+ .param .f32 lo, .param .f32 hi)
+{
+ .reg .pred %p<12>;
+ .reg .b32 %r<16>;
+ .reg .b64 %rd<12>;
+ .reg .f32 %f<12>;
+ ld.param.u64 %rd1,[state];
+ ld.param.u64 %rd2,[status];
+ ld.param.u32 %r1,[capacity];
+ ld.param.u32 %r2,[live];
+ ld.param.u32 %r3,[axis];
+ mov.u32 %r4,%tid.x; mov.u32 %r5,%ctaid.x; mov.u32 %r6,%ntid.x;
+ mad.lo.u32 %r7,%r5,%r6,%r4;
+ setp.ge.u32 %p1,%r7,%r2; @%p1 bra DONE;
+ // independent status per entity
+ mov.u32 %r9,0;
+ ld.param.f32 %f2,[lo]; ld.param.f32 %f3,[hi];
+ // Validate finite bounds/dt and positive usable width (finite operands are
+ // checked by ordered self-comparisons plus magnitude bounds).
+ setp.neu.f32 %p2,%f2,%f2; @%p2 bra BAD_GEOM;
+ setp.neu.f32 %p2,%f3,%f3; @%p2 bra BAD_GEOM;
+ setp.le.f32 %p2,%f3,%f2; @%p2 bra BAD_GEOM;
+ // Reject infinities using abs(x) <= FLT_MAX.
+ abs.f32 %f5,%f2; abs.f32 %f6,%f3;
+ setp.gt.f32 %p2,%f5,0f7f7fffff; @%p2 bra BAD_GEOM;
+ setp.gt.f32 %p2,%f6,0f7f7fffff; @%p2 bra BAD_GEOM;
+ sub.f32 %f7,%f3,%f2; setp.le.f32 %p2,%f7,0f00000000; @%p2 bra BAD_GEOM;
+ setp.ge.u32 %p2,%r3,3; @%p2 bra BAD_GEOM;
+ // SoA plane offsets in float elements: position=axis, velocity=axis+3.
+ mul.wide.u32 %rd6,%r1,4; cvt.u64.u32 %rd7,%r3; mul.lo.u64 %rd7,%rd7,%rd6;
+ mul.wide.u32 %rd8,%r7,4; add.u64 %rd9,%rd1,%rd7; add.u64 %rd9,%rd9,%rd8;
+ ld.global.f32 %f8,[%rd9];
+ add.u32 %r8,%r3,3; cvt.u64.u32 %rd7,%r8; mul.lo.u64 %rd7,%rd7,%rd6; add.u64 %rd10,%rd1,%rd7; add.u64 %rd10,%rd10,%rd8;
+ ld.global.f32 %f9,[%rd10];
+ setp.neu.f32 %p2,%f8,%f8; @%p2 bra BAD_GEOM;
+ setp.neu.f32 %p2,%f9,%f9; @%p2 bra BAD_GEOM;
+ abs.f32 %f4,%f8; setp.gt.f32 %p2,%f4,0f7f7fffff; @%p2 bra BAD_GEOM;
+ abs.f32 %f4,%f9; setp.gt.f32 %p2,%f4,0f7f7fffff; @%p2 bra BAD_GEOM;
+ // Radius plane 6. Fold already drifted position, not another integration step.
+ mul.lo.u64 %rd7,%rd6,6; add.u64 %rd7,%rd1,%rd7; add.u64 %rd7,%rd7,%rd8;
+ ld.global.f32 %f10,[%rd7];
+ setp.neu.f32 %p2,%f10,%f10; @%p2 bra BAD_GEOM;
+ setp.le.f32 %p2,%f10,0f00000000; @%p2 bra BAD_GEOM;
+ setp.gt.f32 %p2,%f10,0f7f7fffff; @%p2 bra BAD_GEOM;
+ add.f32 %f2,%f2,%f10; sub.f32 %f3,%f3,%f10;
+ sub.f32 %f7,%f3,%f2; setp.le.f32 %p2,%f7,0f00000000; @%p2 bra BAD_GEOM;
+ setp.gt.f32 %p2,%f7,0f7f7fffff; @%p2 bra BAD_GEOM;
+ mov.f32 %f11,%f8;
+ setp.lt.f32 %p2,%f11,%f2; @%p2 bra LEFT;
+ setp.gt.f32 %p2,%f11,%f3; @%p2 bra RIGHT;
+ st.global.f32 [%rd9],%f11; bra DONE;
+LEFT:
+ sub.f32 %f4,%f2,%f11; setp.gt.f32 %p2,%f4,%f7; @%p2 bra TOO_FAR; add.f32 %f4,%f2,%f4; neg.f32 %f9,%f9;
+ st.global.f32 [%rd9],%f4; st.global.f32 [%rd10],%f9; bra DONE;
+RIGHT:
+ sub.f32 %f4,%f11,%f3; setp.gt.f32 %p2,%f4,%f7; @%p2 bra TOO_FAR; sub.f32 %f4,%f3,%f4; neg.f32 %f9,%f9;
+ st.global.f32 [%rd9],%f4; st.global.f32 [%rd10],%f9; bra DONE;
+BAD_GEOM:
+ mov.u32 %r9,1; atom.global.or.b32 %r10,[%rd2],%r9; bra DONE;
+TOO_FAR:
+ mov.u32 %r9,2; atom.global.or.b32 %r10,[%rd2],%r9;
+DONE: ret;
+}

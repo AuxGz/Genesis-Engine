@@ -1,0 +1,17 @@
+[package]
+name = "genesis-engine"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+cudarc.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+genesis-core = { path = "../genesis-core" }
+
+[target.'cfg(windows)'.dependencies]
+checkpoint-io = { path = "../../experiments/checkpoint-io" }
+
+
+[dev-dependencies]

@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "name": "phase1-aquatic-fixture",
+  "seed": "42",
+  "world": {
+    "size_m": [0.0032, 0.0032, 0.0032],
+    "boundary": "closed",
+    "gravity_m_s2": [0, -9.81, 0],
+    "fluid": {"density_kg_m3": 1000, "dynamic_viscosity_pa_s": 0.001, "velocity_m_s": [0, 0, 0]},
+    "terrain": {"kind": "flat", "height_m": 0}
+  },
+  "clock": {"tick_duration_ns": "1000000", "field_period_ticks": 1},
+  "scales": {"length_m": 0.00001, "mass_kg": 1e-12, "time_s": 0.001},
+  "fields": {
+    "grid_shape": [32, 32, 32],
+    "tracer": {"unit": "mol/m3", "diffusivity_m2_s": 1e-9, "initial": {"kind": "center_voxel", "concentration": 1}},
+    "oxygen": {"unit": "mol/m3", "initial": {"kind": "uniform", "concentration": 0.25}},
+    "nutrient": {"unit": "mol/m3", "initial": {"kind": "uniform", "concentration": 0.1}},
+    "temperature_k": 293.15,
+    "light": {"surface_irradiance_w_m2": 100, "attenuation_m_inv": 10}
+  },
+  "particles": {"count": 1000, "radius_m": 0.000005, "density_kg_m3": 1000, "initial_velocity_m_s": [0, 0, 0], "placement": "seeded_nonoverlapping"},
+  "numeric_profile": "reference",
+  "deterministic": true,
+  "biology_enabled": false
+}

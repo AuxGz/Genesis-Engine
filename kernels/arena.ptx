@@ -1,0 +1,13 @@
+.version 7.8
+.target sm_89
+.address_size 64
+.visible .entry swap_last(.param .u64 base,.param .u64 cap,.param .u64 dst,.param .u64 src){
+.reg .u32 %f,%val; .reg .u64 %r<9>; .reg .pred %p;
+mov.u32 %f,%tid.x; setp.ge.u32 %p,%f,8; @%p ret;
+ld.param.u64 %r0,[base]; ld.param.u64 %r1,[cap]; ld.param.u64 %r2,[dst]; ld.param.u64 %r3,[src]; cvt.u64.u32 %r4,%f; mul.lo.u64 %r4,%r4,%r1; add.u64 %r5,%r4,%r2; add.u64 %r6,%r4,%r3; shl.b64 %r5,%r5,2; shl.b64 %r6,%r6,2; add.u64 %r5,%r5,%r0; add.u64 %r6,%r6,%r0; ld.global.u32 %val,[%r6]; st.global.u32 [%r5],%val; ret;
+}
+.visible .entry swap_metadata(.param .u64 base,.param .u64 cap,.param .u64 dst,.param .u64 src){
+.reg .u32 %f,%val; .reg .u64 %r<9>; .reg .pred %p;
+mov.u32 %f,%tid.x; setp.ge.u32 %p,%f,3; @%p ret;
+ld.param.u64 %r0,[base]; ld.param.u64 %r1,[cap]; ld.param.u64 %r2,[dst]; ld.param.u64 %r3,[src]; cvt.u64.u32 %r4,%f; mul.lo.u64 %r4,%r4,%r1; add.u64 %r5,%r4,%r2; add.u64 %r6,%r4,%r3; shl.b64 %r5,%r5,2; shl.b64 %r6,%r6,2; add.u64 %r5,%r5,%r0; add.u64 %r6,%r6,%r0; ld.global.u32 %val,[%r6]; st.global.u32 [%r5],%val; ret;
+}

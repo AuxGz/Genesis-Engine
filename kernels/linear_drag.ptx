@@ -1,0 +1,79 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// One inertial sphere, prescribed constant fluid velocity and constant
+// effective acceleration (gravity plus buoyancy divided by particle mass).
+// State is FP32 SoA: x,y,z,vx,vy,vz. Scaled internal units required.
+// v(t+dt)=u+a*tau+(v(t)-u-a*tau)*exp(-dt/tau), tau=m/(6*pi*mu*r).
+// Position uses exact integral of that velocity; stable expm1 form avoids
+// cancellation when dt/tau is small. tau must be positive; finite bounded inputs.
+.visible .entry linear_drag_update(
+ .param .u64 state, .param .u32 capacity, .param .u32 live, .param .f32 dt,
+ .param .f32 tau, .param .f32 ux, .param .f32 uy, .param .f32 uz,
+ .param .f32 ax, .param .f32 ay, .param .f32 az)
+{
+ .reg .pred %p<3>;
+ .reg .b32 %r<8>;
+ .reg .b64 %rd<10>;
+ .reg .f32 %f<24>;
+ ld.param.u64 %rd1,[state]; ld.param.u32 %r1,[capacity]; ld.param.u32 %r2,[live];
+ mov.u32 %r3,%tid.x; mov.u32 %r4,%ctaid.x; mov.u32 %r5,%ntid.x; mad.lo.u32 %r3,%r4,%r5,%r3;
+ setp.ge.u32 %p1,%r3,%r2; @%p1 bra DONE;
+ ld.param.f32 %f1,[dt]; ld.param.f32 %f2,[tau]; div.rn.f32 %f3,%f1,%f2;
+ // ex2.approx computes 2^x: convert exp argument to base-2 exponent.
+ mul.f32 %f4,%f3,0f3FB8AA3B; neg.f32 %f4,%f4; ex2.approx.ftz.f32 %f5,%f4; // exp(-dt/tau)
+ // q = tau * (1-exp(-dt/tau)); polynomial series avoids cancellation at small q.
+ setp.lt.f32 %p2,%f3,0f3A800000; // dt/tau < 1/1024
+ @!%p2 bra Q_DIRECT;
+ mul.f32 %f6,%f3,%f3; mul.f32 %f7,%f6,%f3; mul.f32 %f8,%f7,%f3;
+ mul.f32 %f9,%f3,%f6; mul.f32 %f10,%f3,%f9;
+ mul.f32 %f11,%f3,%f10;
+ mul.f32 %f12,%f6,0f3F000000; sub.f32 %f12,%f3,%f12;
+ mul.f32 %f13,%f7,0f3EAAAAAB; add.f32 %f12,%f12,%f13;
+ mul.f32 %f13,%f8,0f3E000000; sub.f32 %f12,%f12,%f13;
+ mul.f32 %f13,%f9,0f3D2AAAAB; add.f32 %f12,%f12,%f13;
+ mul.f32 %f13,%f10,0f3C888889; sub.f32 %f12,%f12,%f13;
+ mul.f32 %f13,%f11,0f3BE38E39; add.f32 %f12,%f12,%f13;
+ mul.f32 %f6,%f12,%f2;
+ // dt-q = tau*(s^2/2-s^3/6+s^4/24-...) avoids cancellation.
+ // Factor dt-q=tau*s^2*(1/2-s/6+s^2/24-...).
+  mul.f32 %f22,%f3,0f3D2AAAAB; // s/6
+  mov.f32 %f13,0f3EAAAAAB; sub.f32 %f13,%f13,%f22;
+  mul.f32 %f22,%f6,0f3D2AAAAB; add.f32 %f13,%f13,%f22;
+  mul.f32 %f22,%f7,0f3C888889; sub.f32 %f13,%f13,%f22;
+  mul.f32 %f22,%f8,0f3BE38E39; add.f32 %f13,%f13,%f22;
+  mul.f32 %f22,%f3,%f3; mul.f32 %f22,%f22,%f13; mul.f32 %f22,%f22,%f2; bra Q_READY;
+Q_DIRECT:
+ sub.f32 %f6,1.0,%f5; mul.f32 %f6,%f6,%f2; sub.f32 %f22,%f1,%f6;
+Q_READY:
+ cvt.u64.u32 %rd2,%r3; mul.lo.u64 %rd2,%rd2,4;
+ // X
+ add.u64 %rd3,%rd1,%rd2; ld.global.f32 %f14,[%rd3];
+ mul.wide.u32 %rd4,%r1,12; add.u64 %rd5,%rd1,%rd4; add.u64 %rd5,%rd5,%rd2; ld.global.f32 %f15,[%rd5];
+ ld.param.f32 %f16,[ux]; ld.param.f32 %f17,[ax];
+ sub.f32 %f18,%f15,%f16;
+ mul.f32 %f19,%f18,%f5; fma.rn.f32 %f19,%f17,%f6,%f19; add.f32 %f19,%f19,%f16;
+ mul.f32 %f20,%f18,%f6; mul.f32 %f21,%f17,%f2; fma.rn.f32 %f20,%f21,%f22,%f20;
+ fma.rn.f32 %f20,%f16,%f1,%f20; add.f32 %f20,%f20,%f14;
+ st.global.f32 [%rd5],%f19; st.global.f32 [%rd3],%f20;
+ // Y
+ mul.wide.u32 %rd4,%r1,4; add.u64 %rd3,%rd1,%rd4; add.u64 %rd3,%rd3,%rd2; ld.global.f32 %f14,[%rd3];
+ mul.wide.u32 %rd4,%r1,16; add.u64 %rd5,%rd1,%rd4; add.u64 %rd5,%rd5,%rd2; ld.global.f32 %f15,[%rd5];
+ ld.param.f32 %f16,[uy]; ld.param.f32 %f17,[ay];
+ sub.f32 %f18,%f15,%f16;
+ mul.f32 %f19,%f18,%f5; fma.rn.f32 %f19,%f17,%f6,%f19; add.f32 %f19,%f19,%f16;
+ mul.f32 %f20,%f18,%f6; mul.f32 %f21,%f17,%f2; fma.rn.f32 %f20,%f21,%f22,%f20;
+ fma.rn.f32 %f20,%f16,%f1,%f20; add.f32 %f20,%f20,%f14;
+ st.global.f32 [%rd5],%f19; st.global.f32 [%rd3],%f20;
+ // Z
+ mul.wide.u32 %rd4,%r1,8; add.u64 %rd3,%rd1,%rd4; add.u64 %rd3,%rd3,%rd2; ld.global.f32 %f14,[%rd3];
+ mul.wide.u32 %rd4,%r1,20; add.u64 %rd5,%rd1,%rd4; add.u64 %rd5,%rd5,%rd2; ld.global.f32 %f15,[%rd5];
+ ld.param.f32 %f16,[uz]; ld.param.f32 %f17,[az];
+ sub.f32 %f18,%f15,%f16;
+ mul.f32 %f19,%f18,%f5; fma.rn.f32 %f19,%f17,%f6,%f19; add.f32 %f19,%f19,%f16;
+ mul.f32 %f20,%f18,%f6; mul.f32 %f21,%f17,%f2; fma.rn.f32 %f20,%f21,%f22,%f20;
+ fma.rn.f32 %f20,%f16,%f1,%f20; add.f32 %f20,%f20,%f14;
+ st.global.f32 [%rd5],%f19; st.global.f32 [%rd3],%f20;
+DONE: ret;
+}

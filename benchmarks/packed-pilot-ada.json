@@ -1,0 +1,38 @@
+{
+  "elements": 8388609,
+  "exact_output": true,
+  "gpu": "NVIDIA GeForce RTX 4050 Laptop GPU",
+  "input_bytes": [
+    8388609,
+    4194305
+  ],
+  "order": "alternating",
+  "output_bytes": 8388609,
+  "packed_ms": [
+    0.1802240014076233,
+    0.1730560064315796,
+    0.2027519941329956,
+    0.1730560064315796,
+    0.17203199863433838,
+    0.17203199863433838,
+    0.2539519965648651
+  ],
+  "profile": "release",
+  "reference_ms": [
+    0.1740799993276596,
+    0.2242559939622879,
+    0.1669120043516159,
+    0.1658879965543747,
+    0.1669120043516159,
+    0.1669120043516159,
+    0.2549760043621063
+  ],
+  "scenario": "sequential metadata decode to u8",
+  "timed_host_transfers": 0,
+  "unit": "CUDA event ms",
+  "warmups_per_variant": 2,
+  "median_ms": {
+    "reference": 0.1669120043516159,
+    "packed": 0.1730560064315796
+  }
+}

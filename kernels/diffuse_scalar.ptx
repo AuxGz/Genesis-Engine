@@ -1,0 +1,48 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// Dense scalar diffusion, x-fastest layout. Constant coefficient alpha=D*dt/h^2.
+// Each voxel gathers six shared face fluxes; missing exterior faces have zero flux.
+// Stability contract: 0 <= alpha <= 1/6. Output is not clamped.
+.visible .entry diffuse_scalar(
+ .param .u64 src, .param .u64 dst,
+ .param .u32 nx, .param .u32 ny, .param .u32 nz,
+ .param .u32 count, .param .f32 alpha)
+{
+ .reg .pred %p<8>;
+ .reg .b32 %r<24>;
+ .reg .b64 %rd<8>;
+ .reg .f32 %f<16>;
+ ld.param.u64 %rd1,[src]; ld.param.u64 %rd2,[dst];
+ ld.param.u32 %r1,[nx]; ld.param.u32 %r2,[ny]; ld.param.u32 %r3,[nz]; ld.param.u32 %r4,[count];
+ mov.u32 %r5,%tid.x; mov.u32 %r6,%ctaid.x; mov.u32 %r7,%ntid.x; mad.lo.u32 %r8,%r6,%r7,%r5;
+ setp.ge.u32 %p1,%r8,%r4; @%p1 bra DONE;
+ ld.param.f32 %f1,[alpha];
+ // x = i % nx; y = (i/nx) % ny; z = i/(nx*ny).
+ rem.u32 %r9,%r8,%r1; div.u32 %r10,%r8,%r1; rem.u32 %r11,%r10,%r2;
+ mul.lo.u32 %r12,%r1,%r2; div.u32 %r13,%r8,%r12;
+ cvt.u64.u32 %rd3,%r8; mul.lo.u64 %rd3,%rd3,4; add.u64 %rd4,%rd1,%rd3; ld.global.f32 %f2,[%rd4];
+ mov.f32 %f3,0f00000000;
+ // Each in-domain neighbor contributes alpha*(neighbor-center), independently and symmetrically.
+ setp.gt.u32 %p2,%r9,0; @!%p2 bra XPLUS;
+ sub.u32 %r14,%r8,1; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+XPLUS:
+ add.u32 %r14,%r9,1; setp.lt.u32 %p2,%r14,%r1; @!%p2 bra YMINUS;
+ add.u32 %r14,%r8,1; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+YMINUS:
+ setp.gt.u32 %p2,%r11,0; @!%p2 bra YPLUS;
+ sub.u32 %r14,%r8,%r1; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+YPLUS:
+ add.u32 %r14,%r11,1; setp.lt.u32 %p2,%r14,%r2; @!%p2 bra ZMINUS;
+ add.u32 %r14,%r8,%r1; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+ZMINUS:
+ setp.gt.u32 %p2,%r13,0; @!%p2 bra ZPLUS;
+ sub.u32 %r14,%r8,%r12; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+ZPLUS:
+ add.u32 %r14,%r13,1; setp.lt.u32 %p2,%r14,%r3; @!%p2 bra STORE;
+ add.u32 %r14,%r8,%r12; cvt.u64.u32 %rd5,%r14; mul.lo.u64 %rd5,%rd5,4; add.u64 %rd5,%rd1,%rd5; ld.global.f32 %f4,[%rd5]; sub.f32 %f5,%f4,%f2; add.f32 %f3,%f3,%f5;
+STORE:
+ fma.rn.f32 %f6,%f1,%f3,%f2; add.u64 %rd6,%rd2,%rd3; st.global.f32 [%rd6],%f6;
+DONE: ret;
+}

@@ -1,0 +1,47 @@
+.version 7.0
+.target sm_70
+.address_size 64
+// One lane per query. Output SoA [starts, counts]. Missing key => (0,0).
+.visible .entry find_cell_ranges(
+ .param .u64 keys, .param .u64 ends, .param .u64 queries, .param .u64 result,
+ .param .u32 stride, .param .u32 active, .param .u32 qcount)
+{
+ .reg .pred %p;
+ .reg .u32 %r<20>;
+ .reg .u64 %rd<18>;
+ ld.param.u32 %r0,[qcount];
+ mov.u32 %r1,%ctaid.x; mov.u32 %r2,%ntid.x; mov.u32 %r3,%tid.x;
+ mad.lo.u32 %r4,%r1,%r2,%r3;
+ setp.ge.u32 %p,%r4,%r0; @%p ret;
+ ld.param.u32 %r5,[active]; ld.param.u32 %r6,[stride];
+ ld.param.u64 %rd0,[keys]; ld.param.u64 %rd1,[ends];
+ ld.param.u64 %rd2,[queries]; ld.param.u64 %rd3,[result];
+ mul.wide.u32 %rd4,%r4,4; mul.wide.u32 %rd5,%r0,4; mul.wide.u32 %rd6,%r6,4;
+ add.u64 %rd7,%rd2,%rd4; ld.global.s32 %r7,[%rd7];
+ add.u64 %rd7,%rd7,%rd5; ld.global.s32 %r8,[%rd7];
+ add.u64 %rd7,%rd7,%rd5; ld.global.s32 %r9,[%rd7];
+ mov.u32 %r10,0; mov.u32 %r11,%r5;
+LOOP:
+ setp.ge.u32 %p,%r10,%r11; @%p bra MISS;
+ sub.u32 %r12,%r11,%r10; shr.u32 %r12,%r12,1; add.u32 %r12,%r10,%r12;
+ mul.wide.u32 %rd8,%r12,4; add.u64 %rd9,%rd0,%rd8;
+ ld.global.s32 %r13,[%rd9];
+ setp.lt.s32 %p,%r13,%r7; @%p bra RIGHT;
+ setp.gt.s32 %p,%r13,%r7; @%p bra LEFT;
+ add.u64 %rd9,%rd9,%rd6; ld.global.s32 %r13,[%rd9];
+ setp.lt.s32 %p,%r13,%r8; @%p bra RIGHT;
+ setp.gt.s32 %p,%r13,%r8; @%p bra LEFT;
+ add.u64 %rd9,%rd9,%rd6; ld.global.s32 %r13,[%rd9];
+ setp.lt.s32 %p,%r13,%r9; @%p bra RIGHT;
+ setp.gt.s32 %p,%r13,%r9; @%p bra LEFT;
+ // Matching non-start lanes have end=0. The unique start lies to their left.
+ add.u64 %rd9,%rd1,%rd8; ld.global.u32 %r14,[%rd9];
+ setp.eq.u32 %p,%r14,0; @%p bra LEFT;
+ sub.u32 %r15,%r14,%r12; bra STORE;
+RIGHT: add.u32 %r10,%r12,1; bra LOOP;
+LEFT: mov.u32 %r11,%r12; bra LOOP;
+MISS: mov.u32 %r12,0; mov.u32 %r15,0;
+STORE:
+ add.u64 %rd10,%rd3,%rd4; st.global.u32 [%rd10],%r12;
+ add.u64 %rd10,%rd10,%rd5; st.global.u32 [%rd10],%r15; ret;
+}

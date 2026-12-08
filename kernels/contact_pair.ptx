@@ -1,0 +1,107 @@
+.version 7.0
+.target sm_70
+.address_size 64
+.visible .entry contact_pair_project(
+    .param .u64 positions,
+    .param .u64 radii,
+    .param .u64 inverse_masses,
+    .param .u32 iterations
+)
+{
+.reg .pred %p<10>;
+.reg .b32 %r<8>;
+.reg .b64 %rd<12>;
+.reg .f32 %f<24>;
+ld.param.u64 %rd1, [positions];
+ld.param.u64 %rd2, [radii];
+ld.param.u64 %rd3, [inverse_masses];
+ld.param.u32 %r1, [iterations];
+mov.u32 %r2, %tid.x;
+setp.ne.u32 %p1, %r2, 0;
+@%p1 bra DONE;
+mov.u32 %r3, 0;
+LOOP:
+setp.ge.u32 %p2, %r3, %r1;
+@%p2 bra DONE;
+ld.global.f32 %f1, [%rd1];
+ld.global.f32 %f2, [%rd1+4];
+ld.global.f32 %f3, [%rd1+8];
+ld.global.f32 %f4, [%rd1+12];
+ld.global.f32 %f5, [%rd1+16];
+ld.global.f32 %f6, [%rd1+20];
+ld.global.f32 %f7, [%rd2];
+ld.global.f32 %f8, [%rd2+4];
+ld.global.f32 %f9, [%rd3];
+ld.global.f32 %f10, [%rd3+4];
+sub.f32 %f11, %f4, %f1;
+sub.f32 %f12, %f5, %f2;
+sub.f32 %f13, %f6, %f3;
+mul.f32 %f14, %f11, %f11;
+mul.f32 %f15, %f12, %f12;
+mul.f32 %f16, %f13, %f13;
+add.f32 %f14, %f14, %f15;
+add.f32 %f14, %f14, %f16;
+sqrt.rn.f32 %f17, %f14;
+add.f32 %f18, %f7, %f8;
+sub.f32 %f19, %f18, %f17;
+setp.le.f32 %p3, %f19, 0f00000000;
+@%p3 bra NEXT;
+add.f32 %f20, %f9, %f10;
+setp.le.f32 %p4, %f20, 0f00000000;
+@%p4 bra NEXT;
+// Coincident centers deterministically use +X normal.
+setp.eq.f32 %p5, %f17, 0f00000000;
+@%p5 bra COINCIDENT;
+rcp.approx.ftz.f32 %f21, %f17;
+mul.f32 %f11, %f11, %f21;
+mul.f32 %f12, %f12, %f21;
+mul.f32 %f13, %f13, %f21;
+bra APPLY;
+COINCIDENT:
+mov.f32 %f11, 0f3F800000;
+mov.f32 %f12, 0f00000000;
+mov.f32 %f13, 0f00000000;
+APPLY:
+rcp.approx.ftz.f32 %f21, %f20;
+mul.f32 %f22, %f19, %f9;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f23, %f19, %f10;
+mul.f32 %f23, %f23, %f21;
+mul.f32 %f22, %f22, %f11;
+mul.f32 %f23, %f23, %f11;
+sub.f32 %f1, %f1, %f22;
+// y displacement uses the y component of the contact normal.
+// Correct all components symmetrically along selected normal.
+// Recompute weighted scalar for y/z only when their normal components nonzero.
+mul.f32 %f22, %f19, %f9;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f22, %f22, %f12;
+sub.f32 %f2, %f2, %f22;
+mul.f32 %f22, %f19, %f9;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f22, %f22, %f13;
+sub.f32 %f3, %f3, %f22;
+mul.f32 %f22, %f19, %f10;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f22, %f22, %f11;
+add.f32 %f4, %f4, %f22;
+mul.f32 %f22, %f19, %f10;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f22, %f22, %f12;
+add.f32 %f5, %f5, %f22;
+mul.f32 %f22, %f19, %f10;
+mul.f32 %f22, %f22, %f21;
+mul.f32 %f22, %f22, %f13;
+add.f32 %f6, %f6, %f22;
+st.global.f32 [%rd1], %f1;
+st.global.f32 [%rd1+4], %f2;
+st.global.f32 [%rd1+8], %f3;
+st.global.f32 [%rd1+12], %f4;
+st.global.f32 [%rd1+16], %f5;
+st.global.f32 [%rd1+20], %f6;
+NEXT:
+add.u32 %r3, %r3, 1;
+bra LOOP;
+DONE:
+ret;
+}

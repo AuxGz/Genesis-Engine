@@ -1,0 +1,42 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+.visible .entry write_triangle_xy(
+    .param .u64 output_ptr,
+    .param .u32 flip_sign
+)
+{
+    .reg .pred %p<2>;
+    .reg .b32 %r<4>;
+    .reg .b64 %rd<2>;
+    ld.param.u64 %rd0, [output_ptr];
+    mov.u32 %r0, %tid.x;
+    setp.ge.u32 %p0, %r0, 3;
+    @%p0 bra DONE;
+    // Left pixel center is inside; right pixel is outside.
+    setp.eq.u32 %p0, %r0, 0;
+    @%p0 bra V0;
+    setp.eq.u32 %p0, %r0, 1;
+    @%p0 bra V1;
+    mov.b32 %r1, 0xbf000000;
+    mov.b32 %r2, 0x3f666666;
+    bra STORE;
+V0:
+    mov.b32 %r1, 0xbf733333;
+    mov.b32 %r2, 0xbf666666;
+    bra STORE;
+V1:
+    mov.b32 %r1, 0xbd4ccccd;
+    mov.b32 %r2, 0xbf666666;
+STORE:
+    ld.param.u32 %r3, [flip_sign];
+    xor.b32 %r1, %r1, %r3;
+    mul.wide.u32 %rd1, %r0, 8;
+    add.u64 %rd1, %rd0, %rd1;
+    st.global.u32 [%rd1], %r1;
+    add.u64 %rd1, %rd1, 4;
+    st.global.u32 [%rd1], %r2;
+DONE:
+    ret;
+}

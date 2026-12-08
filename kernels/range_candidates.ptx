@@ -1,0 +1,114 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// One-thread bounded traversal of every unordered slot pair within/across ranges.
+.visible .entry range_candidates(
+ .param .u64 slots, .param .u64 starts, .param .u64 ends,
+ .param .u64 pairs, .param .u64 required, .param .u64 overflow,
+ .param .u32 range_count, .param .u32 pair_capacity)
+{
+ .reg .pred %p<8>;
+ .reg .b32 %r<20>;
+ .reg .b64 %rd<20>;
+ ld.param.u64 %rd1,[slots];
+ ld.param.u64 %rd2,[starts];
+ ld.param.u64 %rd3,[ends];
+ ld.param.u64 %rd4,[pairs];
+ ld.param.u64 %rd5,[required];
+ ld.param.u64 %rd6,[overflow];
+ ld.param.u32 %r1,[range_count];
+ ld.param.u32 %r2,[pair_capacity];
+ mov.u32 %r3,%tid.x;
+ setp.ne.u32 %p1,%r3,0;
+ @%p1 bra DONE;
+ mov.u32 %r4,%ctaid.x;
+ setp.ne.u32 %p1,%r4,0;
+ @%p1 bra DONE;
+ mov.u32 %r5,0; // required pair count
+ mov.u32 %r6,0; // output index
+ mov.u32 %r7,0; // first range
+RLOOP:
+ setp.ge.u32 %p1,%r7,%r1;
+ @%p1 bra FINISH;
+ mul.wide.u32 %rd7,%r7,4;
+ add.u64 %rd8,%rd2,%rd7;
+ add.u64 %rd9,%rd3,%rd7;
+ ld.global.u32 %r8,[%rd8];
+ ld.global.u32 %r9,[%rd9];
+ // Same-range pairs: each outer ordinal pairs only with later ordinals.
+ add.u32 %r13,%r8,1;
+SAME:
+ setp.ge.u32 %p1,%r13,%r9;
+ @%p1 bra SINIT;
+ add.u32 %r5,%r5,1;
+ setp.ge.u32 %p1,%r6,%r2;
+ @%p1 bra SAMENEXT;
+ mul.wide.u32 %rd13,%r13,4;
+ add.u64 %rd14,%rd1,%rd13;
+ ld.global.u32 %r15,[%rd14];
+ mul.wide.u32 %rd13,%r8,4;
+ add.u64 %rd14,%rd1,%rd13;
+ ld.global.u32 %r16,[%rd14];
+ mul.wide.u32 %rd15,%r6,8;
+ add.u64 %rd16,%rd4,%rd15;
+ st.global.u32 [%rd16],%r16;
+ add.u64 %rd16,%rd16,4;
+ st.global.u32 [%rd16],%r15;
+ add.u32 %r6,%r6,1;
+SAMENEXT:
+ add.u32 %r13,%r13,1;
+ bra SAME;
+SINIT:
+ add.u32 %r10,%r7,1;
+SLOOP:
+ setp.ge.u32 %p1,%r10,%r1;
+ @%p1 bra RNEXT;
+ mul.wide.u32 %rd10,%r10,4;
+ add.u64 %rd11,%rd2,%rd10;
+ add.u64 %rd12,%rd3,%rd10;
+ ld.global.u32 %r11,[%rd11];
+ ld.global.u32 %r12,[%rd12];
+ mov.u32 %r13,%r8;
+ILOOP:
+ setp.ge.u32 %p1,%r13,%r9;
+ @%p1 bra SNEXT;
+ mov.u32 %r14,%r11;
+JLOOP:
+ setp.ge.u32 %p1,%r14,%r12;
+ @%p1 bra INEXT;
+ add.u32 %r5,%r5,1;
+ setp.ge.u32 %p1,%r6,%r2;
+ @%p1 bra JNEXT;
+ mul.wide.u32 %rd13,%r13,4;
+ add.u64 %rd14,%rd1,%rd13;
+ ld.global.u32 %r15,[%rd14];
+ mul.wide.u32 %rd13,%r14,4;
+ add.u64 %rd14,%rd1,%rd13;
+ ld.global.u32 %r16,[%rd14];
+ mul.wide.u32 %rd15,%r6,8;
+ add.u64 %rd16,%rd4,%rd15;
+ st.global.u32 [%rd16],%r15;
+ add.u64 %rd16,%rd16,4;
+ st.global.u32 [%rd16],%r16;
+ add.u32 %r6,%r6,1;
+JNEXT:
+ add.u32 %r14,%r14,1;
+ bra JLOOP;
+INEXT:
+ add.u32 %r13,%r13,1;
+ bra ILOOP;
+SNEXT:
+ add.u32 %r10,%r10,1;
+ bra SLOOP;
+RNEXT:
+ add.u32 %r7,%r7,1;
+ bra RLOOP;
+FINISH:
+ st.global.u32 [%rd5],%r5;
+ setp.gt.u32 %p1,%r5,%r2;
+ selp.u32 %r17,1,0,%p1;
+ st.global.u32 [%rd6],%r17;
+DONE:
+ ret;
+}

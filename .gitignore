@@ -1,0 +1,12 @@
+target/
+/crates/*/Cargo.lock
+/runs/
+/cuda-cache/
+*.ptx.tmp
+.env
+
+# Local configuration and generated test files
+.env.*
+!.env.example
+__pycache__/
+*.pyc

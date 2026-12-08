@@ -1,0 +1,21 @@
+.version 7.0
+.target sm_70
+.address_size 64
+// Add three correction planes to a disposable eight-plane arena candidate.
+.visible .entry apply_contact_delta(.param .u64 state,.param .u64 delta,.param .u64 status,.param .u32 cap,.param .u32 live)
+{
+ .reg .pred %p; .reg .u32 %r<10>; .reg .u64 %rd<10>; .reg .f32 %f<8>;
+ ld.param.u32 %r0,[cap]; ld.param.u32 %r1,[live];
+ mov.u32 %r2,%ctaid.x; mov.u32 %r3,%ntid.x; mov.u32 %r4,%tid.x;
+ mad.lo.u32 %r5,%r2,%r3,%r4; setp.ge.u32 %p,%r5,%r1; @%p ret;
+ ld.param.u64 %rd0,[state]; ld.param.u64 %rd1,[delta]; ld.param.u64 %rd2,[status];
+ mul.wide.u32 %rd3,%r5,4; mul.wide.u32 %rd4,%r0,4;
+ add.u64 %rd5,%rd0,%rd3; add.u64 %rd6,%rd1,%rd3; mov.u32 %r6,0;
+AXIS:
+ ld.global.f32 %f0,[%rd5]; ld.global.f32 %f1,[%rd6]; add.rn.f32 %f2,%f0,%f1;
+ mov.b32 %r7,%f2; and.b32 %r7,%r7,0x7f800000; setp.eq.u32 %p,%r7,0x7f800000; @%p bra BAD;
+ st.global.f32 [%rd5],%f2; add.u64 %rd5,%rd5,%rd4; add.u64 %rd6,%rd6,%rd4;
+ add.u32 %r6,%r6,1; setp.lt.u32 %p,%r6,3; @%p bra AXIS;
+ ret;
+BAD: atom.global.or.b32 %r8,[%rd2],1; ret;
+}

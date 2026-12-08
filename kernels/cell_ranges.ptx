@@ -1,0 +1,96 @@
+.version 7.0
+.target sm_70
+.address_size 64
+
+// Serial bounded run-length encode of signed lexicographically sorted SoA keys.
+// One CUDA thread; writes only occupied range slots. Inputs/outputs do not alias.
+.visible .entry cell_ranges(
+ .param .u64 keys, .param .u64 range_keys,
+ .param .u64 starts, .param .u64 ends, .param .u64 counts,
+ .param .u32 capacity, .param .u32 live)
+{
+ .reg .pred %p<8>;
+ .reg .b32 %r<16>;
+ .reg .b64 %rd<16>;
+ ld.param.u64 %rd1,[keys];
+ ld.param.u64 %rd2,[range_keys];
+ ld.param.u64 %rd3,[starts];
+ ld.param.u64 %rd4,[ends];
+ ld.param.u64 %rd5,[counts];
+ ld.param.u32 %r1,[capacity];
+ ld.param.u32 %r2,[live];
+ mov.u32 %r3,%tid.x;
+ mov.u32 %r4,%ctaid.x;
+ setp.ne.u32 %p1,%r3,0;
+ @%p1 bra DONE;
+ setp.ne.u32 %p1,%r4,0;
+ @%p1 bra DONE;
+ setp.gt.u32 %p1,%r2,%r1;
+ @%p1 bra DONE;
+ setp.eq.u32 %p1,%r2,0;
+ @%p1 bra DONE;
+ mul.wide.u32 %rd8,%r1,4;
+ mov.u32 %r5,0;
+ mov.u32 %r6,0;
+ mov.u32 %r7,1;
+SCAN:
+ setp.ge.u32 %p1,%r7,%r2;
+ @%p1 bra FINISH;
+ sub.u32 %r8,%r7,1;
+ mul.wide.u32 %rd6,%r8,4;
+ mul.wide.u32 %rd7,%r7,4;
+ mul.wide.u32 %rd8,%r1,4;
+ add.u64 %rd9,%rd1,%rd6;
+ add.u64 %rd10,%rd1,%rd7;
+ ld.global.s32 %r9,[%rd9];
+ ld.global.s32 %r10,[%rd10];
+ setp.ne.s32 %p2,%r9,%r10;
+ @%p2 bra EMIT;
+ add.u64 %rd11,%rd9,%rd8;
+ add.u64 %rd12,%rd10,%rd8;
+ ld.global.s32 %r9,[%rd11];
+ ld.global.s32 %r10,[%rd12];
+ setp.ne.s32 %p2,%r9,%r10;
+ @%p2 bra EMIT;
+ add.u64 %rd11,%rd11,%rd8;
+ add.u64 %rd12,%rd12,%rd8;
+ ld.global.s32 %r9,[%rd11];
+ ld.global.s32 %r10,[%rd12];
+ setp.ne.s32 %p2,%r9,%r10;
+ @%p2 bra EMIT;
+ add.u32 %r7,%r7,1;
+ bra SCAN;
+EMIT:
+ mul.wide.u32 %rd7,%r5,4;
+ mul.wide.u32 %rd13,%r6,4;
+ add.u64 %rd14,%rd1,%rd13;
+ ld.global.s32 %r9,[%rd14];
+ add.u64 %rd15,%rd2,%rd7;
+ st.global.s32 [%rd15],%r9;
+ add.u64 %rd14,%rd14,%rd8;
+ ld.global.s32 %r9,[%rd14];
+ add.u64 %rd15,%rd15,%rd8;
+ st.global.s32 [%rd15],%r9;
+ add.u64 %rd14,%rd14,%rd8;
+ ld.global.s32 %r9,[%rd14];
+ add.u64 %rd15,%rd15,%rd8;
+ st.global.s32 [%rd15],%r9;
+ add.u64 %rd14,%rd3,%rd7;
+ st.global.u32 [%rd14],%r6;
+ add.u64 %rd14,%rd4,%rd7;
+ st.global.u32 [%rd14],%r7;
+ sub.u32 %r9,%r7,%r6;
+ add.u64 %rd14,%rd5,%rd7;
+ st.global.u32 [%rd14],%r9;
+ setp.eq.u32 %p1,%r7,%r2;
+ @%p1 bra DONE;
+ add.u32 %r5,%r5,1;
+ mov.u32 %r6,%r7;
+ add.u32 %r7,%r7,1;
+ bra SCAN;
+FINISH:
+ mov.u32 %r7,%r2;
+ bra EMIT;
+DONE:
+ ret;
+}
