@@ -1,5 +1,12 @@
 # Phase 1 status
 
+## Desktop staged observation — 2026-12-08
+
+- `10170d3858588c7ef2e6c83fbb903702b559fb19` integrates a versioned, bounded SI observation in the live Tauri command. It rejects unsupported envelope versions, stale revisions, mismatched session IDs, malformed/duplicate handles, invalid bounds and count inconsistencies. The WebView gets canonical tick/revision strings plus sphere ID, XYZ position and radius. This is an explicit bounded CPU lookup, not the private GPU data plane.
+- `npm run build` passed (`svelte-check`: 0 errors, 0 warnings). Native gnullvm `cargo test --locked --offline -j2 --manifest-path desktop/app/src-tauri/Cargo.toml --target-dir <target> --test viewport_observation`: 2 passed. Native `cargo build --locked --offline -j2 --manifest-path desktop/app/src-tauri/Cargo.toml --target-dir <target> --bin genesis-desktop` passed.
+- `tests/desktop_session_status.py` with pinned Rust and Tauri executables passed on Windows/RTX 4050 Laptop: UI Automation selected committed particle `0:1`, compared all three displayed SI coordinates with Rust CLI, exercised Step/Play/Pause/zoom/reset, Save/Restore, resize and job cancellation (`32961` committed ticks in this run). Pause held at tick `12`; source/restored ended at `14`/`32974`. Native child HWND resized but remained hidden; Vulkan probe emitted two frames with zero instances. Closing Tauri left the daemon serving CLI requests.
+- A screenshot of the actual staged WebView was captured at runtime using an isolated, loopback-only test endpoint and checked visually. The locked OS screen prevented direct desktop capture; the screenshot is of the app's WebView surface, not footage of native Vulkan or zero-copy. Full A23 remains open.
+
 ## Go MCP async job reconnect — 2026-12-08
 
 - Tested on the same Windows RTX 4050 Laptop with Rust/CUDA and Go `1.27.4`. `tests/hybrid_go_mcp.py --rust <rust-exe> --go-mcp <mcp-exe> --go-cli <go-exe> --scratch <dir> --require-mutations --require-jobs`: the start MCP server exited normally, a new stdio server reattached to the same daemon-owned job, and cooperative cancel stopped at `580/10000` committed job ticks in this trial. Rust CLI verified the same job result, unchanged second session, and stable tick/revision after cancel. This is not a timing benchmark or daemon-restart persistence.
