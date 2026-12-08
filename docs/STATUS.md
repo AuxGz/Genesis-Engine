@@ -1,5 +1,14 @@
 # Phase 1 status
 
+## Hybrid P1 executable checkpoint — 2026-12-08
+
+- Experimental branch `hybrid/p1` is based on `fd149fe5ff63830fe7b9bc442560b4a6160589fd`. No Rust source, state authority, kernel ABI or public acceptance definition changed. The shipped Rust CLI remains available.
+- `control-plane/cmd/genesis-mcp` uses pinned official Go SDK `v1.9.1`. `go mod verify`, `go test ./...`, `go vet ./...` and `go test -race ./...` (LLVM-MinGW `clang`) passed on Windows. Affected files are under `control-plane/` and the named Python harnesses. Direct writes are Step (1–100 ticks) and Pause; MCP writes are opt-in. Neither write retries automatically or cancels an accepted command on exchange timeout.
+- Native RTX 4050 Laptop tests, `tests/hybrid_go_mcp.py --rust <rust.exe> --go-mcp <mcp.exe> --scratch <dir>` with and without `--require-mutations --go-cli <go.exe>`: initialize/schema discovery, List/Status parity, Step to tick 2/revision 2, stale `CONFLICT` with unchanged state, Pause with stable tick, and Go CLI parity to tick 3/revision 5 passed. Rust baseline binary comes from `hybrid/p0` with no Rust changes on P1.
+- `tests/hybrid_go_hermes.py` with bundled Desktop Python and `--verify-write` dispatched Status, Step and Pause through the native Hermes registry against an isolated daemon. Rust CLI matched committed tick 3/revision 4 and PAUSED. The first write trial's harness incorrectly compared all Step response fields to Status; the correction compares authoritative lifecycle/tick/revision and checks full DTO parity only for Status. No model inference, active-profile registration or global MCP installation was part of the test.
+- Fresh `tests/daemon_checkpoint.py` (exact P0 executable, project-local temporary profile) passed collision/corruption, entity ID/tracer equality, continuation and restoration after restart. The legacy harness header still says RED; its execution supersedes that wording. This is not power-loss durability or all of A22.
+- Security review kept publication blocked: credential parent traversal and child-open anchoring, binary ACL/owner validation and Windows FFI hardening need independent follow-up. Tests cover isolated valid DPAPI, widened ACLs and a final directory junction, not all ancestor and race cases. Keep active profiles and GitHub unchanged until reviewed. Job orchestration/cancellation through Go, integrated Phase 1 scientific gates, and production visible CUDA–Vulkan presentation are not accepted here. No benchmark run.
+
 ## Hybrid transition checkpoint — 2026-12-08
 
 - Baseline: public `main` at `a96d0802e2e9464f44b771b6fc71e381b2d65c61`. At inspection GitHub had no open PRs or tags. Integration is isolated in `hybrid/p0`; the original local worktree and public `main` are not release targets for P0 work.

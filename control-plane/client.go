@@ -162,6 +162,9 @@ func makeRequest(command, sessionID, requestID string, _ time.Time) (map[string]
 	switch command {
 	case "list":
 	case "status":
+		if len(sessionID) > 21 {
+			return nil, errors.New("requires canonical positive session ID")
+		}
 		digits, ok := strings.CutPrefix(sessionID, "s")
 		n, err := strconv.ParseUint(digits, 10, 64)
 		if !ok || err != nil || n == 0 || strconv.FormatUint(n, 10) != digits {
