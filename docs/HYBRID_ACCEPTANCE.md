@@ -11,7 +11,7 @@ Checkpoint reviewed: `c74cdf8cf69393b150a26c898448b28ea6702a68` (`hybrid/p1`). S
 - Fresh public checkpoint harness on exact P0 Rust executable: collision/corruption, entity ID/tracer equality, continuation, and restore after restart passed. Not power-loss durability or full A22.
 - Go CLI async jobs: `tests/hybrid_go_jobs.py` verified successful completion, stale/busy rejection, cancellation with partial committed work, stable subsequent ticks, Rust CLI parity and isolation from a second session.
 - `tests/daemon_a21_integrated_step.py` verified one ordinary committed Step in opt-in Stokes/contact mode. Compared with an otherwise identical Stokes control without contacts, penetration was `8.30092288e-20 m` versus `1.29699707e-07 m` (tolerance `5e-08 m`), with closed tracer inventory conserved. A weaker closing-speed fixture did not distinguish the paths at this tolerance; its result was rejected before revising the input, not the tolerance.
-- M6 native API capability/import-map/semaphore probes and Vulkan export/import support are documented historically in `STATUS.md`; they are not a shared allocation, synchronization, rendered production viewport, or acceptance pass. Interop experiments and rendered production viewport are distinct.
+- Fresh **M6 offscreen shared draw** passed on the same RTX 4050 Laptop adapter: `cargo +stable-x86_64-pc-windows-gnullvm run --locked --offline -j1 --manifest-path experiments/m6/Cargo.toml --target x86_64-pc-windows-gnullvm --target-dir <hybrid-m6-target> -- --draw-arena`, exit `0`. The probe imported a single `4096 B` Vulkan allocation into CUDA, packed one resident particle from a real Rust session owner, synchronized ready/release, and rendered two offscreen frames at tick/revision `0/2` and `1/3`. The two sampled RGBA pixels exchanged foreground/background. Each frame reported `8 B` diagnostic pixel payload and a separate `16 B` readback allocation. Source shows the Vulkan draw reads the shared buffer, not a CPU position upload; no independent GPU profiler trace was collected. This is not swapchain presentation, a connected desktop, or a throughput test.
 - No benchmark run in this checkpoint. Do not infer current acceptance from old milestone labels or historical passes alone.
 
 ## Current milestone reconciliation
@@ -24,7 +24,7 @@ Checkpoint reviewed: `c74cdf8cf69393b150a26c898448b28ea6702a68` (`hybrid/p1`). S
 | M3 | Partial; not accepted as complete | Historical staged motion/contact/grid tests exist. Do not equate component tests with all required physics tolerances, scalability, or full integrated acceptance. |
 | M4 | Component/long-run tracer evidence exists; integrated gate open | Historical closed tracer run and interventions do not prove full M4 + M3 integrated acceptance at this checkpoint. |
 | M5 | Partial; checkpoint harness plus Go/MCP paths | Fresh checkpoint harness covers stated cases only. Full-session logical coverage, failures, MCP parity/isolation, and Hermes conditions in A22 remain open. |
-| M6 | Capability probes/experiments only; gate unresolved | No proven CUDA–Vulkan shared allocation plus ownership synchronization and draw, and no accepted reproducible-blocker package established here. Production viewport is separate. |
+| M6 | Offscreen feasibility verified | Native CUDA import, ready/release, shared Vulkan draw of resident particle state, and exact pixel checks at two committed ticks. No production window, restart/resize, or 100K draw claim. |
 | M7 | Open | No fresh complete acceptance run, sanitizer result, or benchmark. Historical measured pilot is not a current full benchmark suite. |
 | M8 | Open / not acceptance-tested | No fresh proof of functional native world-first desktop client and shared live state. |
 
@@ -51,7 +51,7 @@ Status labels: **PASS** means direct evidence in this checkpoint; **PARTIAL** me
 | A15 Tool safety | **PARTIAL**: fresh credential ACL/junction refusals and bounded Go path, with separate structural owner/DACL fixtures. Independent follow-up review and full authorization/race matrix remain open. |
 | A16 Sanitizer | **OPEN**: no Compute Sanitizer run; tool availability historically absent. Do not mark skipped/blocked as pass. |
 | A17 Benchmark | **OPEN**: no benchmark run for this checkpoint. Historical pilot timings are not a complete required workload report. |
-| A18 Interop | **OPEN**: capability probes only; no shared allocation/sync/draw acceptance or accepted reproducible blocker report. |
+| A18 Interop | **Verified for isolated offscreen feasibility**: shared CUDA→Vulkan draw with two committed stamps and diagnostic image readback. No hardware trace or production presentation verified; A23 remains open. |
 | A19 Memory attribution | **OPEN**: metrics explicitly leave aggregate allocation/physical residency unavailable in historical status; no controlled attribution acceptance here. |
 | A20 Timing/provenance | **OPEN**: no fresh ordered-event/wall-time/profiling comparison or complete three-repeat standard benchmark provenance. |
 | A21 Integrated physical step | **PARTIAL**: fresh two-sphere differential contact/tracer proof via ordinary Step. Multi-contact convergence, repeated stability, solver failure rollback coverage and no dropped pairs at scale still need evidence. |
@@ -71,9 +71,10 @@ python -B tests/hybrid_go_mcp.py --rust <rust.exe> --go-mcp <genesis-mcp.exe> --
 <bundled-desktop-python> -B tests/hybrid_go_hermes.py --rust <rust.exe> --go-mcp <mcp.exe> --hermes-payload <payload> --scratch <scratch> --verify-write
 python -B tests/hybrid_go_jobs.py --rust <rust.exe> --go-cli <go.exe> --scratch <scratch>
 GENESIS_TEST_CLI_EXE=<rust.exe> python -B tests/daemon_a21_integrated_step.py
+cargo +stable-x86_64-pc-windows-gnullvm run --locked --offline -j1 --manifest-path experiments/m6/Cargo.toml --target x86_64-pc-windows-gnullvm --target-dir <hybrid-m6-target> -- --draw-arena
 python -B tests/daemon_checkpoint.py
 ```
 
 Commands above are executable harness entry points; binary/interpreter paths and temporary scratch must be supplied for the local machine. Hermes test requires its bundled Desktop Python/native registry and isolated temporary profile; it does not authorize registration in active/global profile. Re-run secure credential adversarial tests only in disposable directories. Do not use a real user profile or remote service.
 
-Remaining evidence includes the full A02–A15 matrix, A16 Compute Sanitizer, repeated benchmark/attribution workloads for A17/A19/A20, and multi-contact stability and transaction rollback for A21. A22 still needs full logical-state and failure coverage across the adapters. A18 requires reproducible shared-allocation, synchronization and draw evidence or the allowed documented blocker. A23 requires the actual native desktop rendering and shared-session user workflow. Source presence and capability enumeration cannot close these gates.
+Remaining evidence includes the full A02–A15 matrix, A16 Compute Sanitizer, repeated benchmark/attribution workloads for A17/A19/A20, and multi-contact stability and transaction rollback for A21. A22 still needs full logical-state and failure coverage across the adapters. A23 requires the actual native desktop rendering and shared-session user workflow; the offscreen M6 result does not satisfy it. Source presence and capability enumeration cannot close those gates.

@@ -1,5 +1,10 @@
 # Phase 1 status
 
+## M6 shared draw recheck — 2026-12-08
+
+- At `0a25e47c2927c3a2643085151197bd3e663d14b0` (unchanged Rust/M6 source during the run), native `cargo +stable-x86_64-pc-windows-gnullvm run --locked --offline -j1 --manifest-path experiments/m6/Cargo.toml --target x86_64-pc-windows-gnullvm --target-dir <hybrid-m6-target> -- --draw-arena` exited `0` on RTX 4050 Laptop. CUDA packed one committed resident particle into Vulkan-owned shared memory (`4096 B`), using ready/release semaphores. The Vulkan draw read that allocation. Exact foreground/background pixels moved between tick/revision `0/2` and `1/3`; diagnostic pixel payload was `8 B` per frame. Export handles were closed. No CPU position path fed the draw and no independent profiler trace was collected.
+- This demonstrates isolated M6/A18 shared-memory draw feasibility, not GUI swapchain presentation or same-daemon Tauri integration. A23, size/lifecycle acceptance and performance tests remain open. The one-particle, two-frame probe is not an FPS benchmark.
+
 ## Go jobs, credential hardening, and A21 fixture — 2026-12-08
 
 - Based on `c74cdf8cf69393b150a26c898448b28ea6702a68`. `tests/hybrid_go_jobs.py` verified Rust-owned job completion, stale and busy rejection, cooperative cancellation after `821/10000` committed job ticks in the recorded trial, unchanged second session, and no progress after cancellation. This is a behavioral test, not a throughput measure. Go MCP job tools remain pending.
