@@ -69,8 +69,7 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
             proc.stdin.write((json.dumps(message, separators=(',', ':')) + '\n').encode('utf-8'))
             proc.stdin.flush()
 
-        def call_mcp(proc, lines, method, params, ident):
-            send(proc, {'jsonrpc':'2.0', 'id':ident, 'method':method, 'params':params})
+        def read_reply(lines, method, ident):
             try:
                 line = lines.get(timeout=12)
             except queue.Empty:
@@ -84,6 +83,10 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
             if reply.get('id') != ident:
                 raise RuntimeError(f'MCP {method} response ID mismatch')
             return reply
+
+        def call_mcp(proc, lines, method, params, ident):
+            send(proc, {'jsonrpc':'2.0', 'id':ident, 'method':method, 'params':params})
+            return read_reply(lines, method, ident)
 
         with log_path.open('wb') as daemon_log:
             daemon = subprocess.Popen([rust, 'serve', '--listen', endpoint], cwd=fixture, env=env,
@@ -177,6 +180,18 @@ def run(rust: Path, go_mcp: Path, scratch: Path, require_mutations: bool, go_cli
                 print(f'PASS: initialize, tools/list schemas, List/Status parity for Rust session {sid}')
 
                 if require_mutations:
+                    # Send raw JSON because a Python dict discards duplicate keys.
+                    duplicate = ('{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{"name":"session_step",'
+                                 '"arguments":{"session_id":' + json.dumps(sid) + ',"expected_revision":1,"ticks":1,"ticks":2}}}\n')
+                    server.stdin.write(duplicate.encode())
+                    server.stdin.flush()
+                    rejected = read_reply(lines, 'duplicate ticks', 45)
+                    assert rejected.get('result', {}).get('isError') or 'error' in rejected
+                    assert state(cli('status', '--id', sid)) == state(before)
+                    nested = call_mcp(server, lines, 'tools/call', {'name':'session_step', 'arguments':{
+                        'session_id':sid,'expected_revision':1,'ticks':{'unexpected':2}}}, 46)
+                    assert nested.get('result', {}).get('isError') or 'error' in nested
+                    assert state(cli('status', '--id', sid)) == state(before)
                     committed = mcp_tool('session_step', {'session_id':sid,'expected_revision':1,'ticks':2}, 5)
                     readback = cli('status', '--id', sid)
                     assert state(committed) == state(readback)

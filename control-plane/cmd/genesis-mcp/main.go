@@ -30,6 +30,7 @@ func main() {
 		if e != nil {
 			return nil, nil, e
 		}
+		c.ResponseLimit = mcpserver.MaxDaemonResponse
 		return c, c.Close, nil
 	}
 	s := mcpserver.New(open)

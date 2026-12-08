@@ -6,161 +6,190 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"syscall"
+	"strings"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 const (
-	fileAttributeDirectory = 0x10
-	fileAttributeReparse   = 0x400
-	openReparsePoint       = 0x00200000
-	backupSemantics        = 0x02000000
-	credentialMax          = 65536
+	credentialMax = 65536
+	fileAllAccess = 0x001f01ff
 )
 
 var errCredential = errors.New("private Windows daemon credential unavailable")
 
-// The loader mirrors experiments/ipc-auth/src/windows.rs: hold both no-follow
-// handles, validate exact owner and DACL, cap the read, then decrypt in user scope.
+// Load the Rust-issued credential without traversing a filesystem reparse point.
+// The trusted Windows drive-letter mapping is the anchor; every filesystem
+// component is opened relative to the previous directory's live handle.
 func loadLocalCredential(port string, key *[32]byte) error {
-	root := os.Getenv("LOCALAPPDATA")
-	if !filepath.IsAbs(root) || len(filepath.VolumeName(root)) != 2 {
+	profile := os.Getenv("LOCALAPPDATA")
+	dir, err := openCredentialDirectory(profile, "Genesis-Local-"+port)
+	if err != nil {
 		return errCredential
 	}
-	apis, err := newCredentialAPIs()
-	if err != nil {
-		return err
+	defer windows.CloseHandle(dir)
+	identity, err := windows.GetCurrentProcessToken().GetTokenUser()
+	if err != nil || identity == nil || identity.User.Sid == nil {
+		return errCredential
 	}
-	directory := filepath.Join(root, "Genesis-Local-"+port)
-	dir, err := apis.openPrivate(directory, true)
-	if err != nil {
-		return err
+	if !privateCredentialHandle(dir, identity.User.Sid) {
+		return errCredential
 	}
-	defer dir.Close()
-	file, err := apis.openPrivate(filepath.Join(directory, "daemon.credential.dpapi"), false)
+	fileHandle, err := openChild(dir, "daemon.credential.dpapi", false, windows.GENERIC_READ, windows.FILE_SHARE_READ)
 	if err != nil {
-		return err
+		return errCredential
+	}
+	if !privateCredentialHandle(fileHandle, identity.User.Sid) {
+		windows.CloseHandle(fileHandle)
+		return errCredential
+	}
+	runtime.KeepAlive(identity)
+	file := os.NewFile(uintptr(fileHandle), "local daemon credential")
+	if file == nil {
+		windows.CloseHandle(fileHandle)
+		return errCredential
 	}
 	defer file.Close()
 	blob, err := io.ReadAll(io.LimitReader(file, credentialMax+1))
 	if err != nil || len(blob) < 1 || len(blob) > credentialMax {
 		return errCredential
 	}
-	return apis.decrypt(blob, key)
+	return decryptLocalCredential(blob, key)
 }
 
-type credentialAPIs struct {
-	free, getSecurity, getToken, equalSID, toSDDL, unprotect *syscall.LazyProc
-}
-
-func newCredentialAPIs() (*credentialAPIs, error) {
-	// kernel32 is already loaded by the Windows Go runtime. Resolve other DLLs
-	// by the System32 path returned by the operating system, not the cwd or PATH.
-	kernel := syscall.NewLazyDLL("kernel32.dll")
-	system := kernel.NewProc("GetSystemDirectoryW")
-	if system.Find() != nil {
-		return nil, errCredential
+func openCredentialDirectory(profile, credentialDir string) (windows.Handle, error) {
+	path := filepath.Clean(profile)
+	volume := filepath.VolumeName(path)
+	if !filepath.IsAbs(path) || len(volume) != 2 || !strings.HasSuffix(volume, ":") || len(path) > 8192 {
+		return 0, errCredential
 	}
-	var dir [512]uint16
-	n, _, _ := system.Call(uintptr(unsafe.Pointer(&dir[0])), uintptr(len(dir)))
-	if n == 0 || n >= uintptr(len(dir)) {
-		return nil, errCredential
+	root := volume + `\`
+	name, err := windows.UTF16PtrFromString(root)
+	if err != nil {
+		return 0, errCredential
 	}
-	path := syscall.UTF16ToString(dir[:n])
-	if !filepath.IsAbs(path) {
-		return nil, errCredential
+	kind := windows.GetDriveType(name)
+	if kind != windows.DRIVE_FIXED && kind != windows.DRIVE_REMOVABLE {
+		return 0, errCredential
 	}
-	advapi := syscall.NewLazyDLL(filepath.Join(path, "advapi32.dll"))
-	crypt := syscall.NewLazyDLL(filepath.Join(path, "crypt32.dll"))
-	apis := &credentialAPIs{
-		kernel.NewProc("LocalFree"), advapi.NewProc("GetSecurityInfo"), advapi.NewProc("GetTokenInformation"),
-		advapi.NewProc("EqualSid"), advapi.NewProc("ConvertSecurityDescriptorToStringSecurityDescriptorW"),
-		crypt.NewProc("CryptUnprotectData"),
+	const sharing = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE
+	current, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES|windows.SYNCHRONIZE, sharing, nil,
+		windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return 0, errCredential
 	}
-	for _, fn := range []*syscall.LazyProc{apis.free, apis.getSecurity, apis.getToken, apis.equalSID, apis.toSDDL, apis.unprotect} {
-		if fn.Find() != nil {
-			return nil, errCredential
+	if !normalHandle(current, true) {
+		windows.CloseHandle(current)
+		return 0, errCredential
+	}
+	relative := strings.TrimPrefix(path[len(volume):], `\`)
+	if relative != "" {
+		for _, component := range strings.Split(relative, `\`) {
+			next, err := openChild(current, component, true, windows.FILE_READ_ATTRIBUTES, sharing)
+			windows.CloseHandle(current)
+			if err != nil {
+				return 0, errCredential
+			}
+			current = next
 		}
 	}
-	return apis, nil
+	result, err := openChild(current, credentialDir, true, windows.GENERIC_READ, windows.FILE_SHARE_READ)
+	windows.CloseHandle(current)
+	return result, err
 }
 
-func (a *credentialAPIs) openPrivate(path string, directory bool) (*os.File, error) {
-	name, err := syscall.UTF16PtrFromString(path)
+func openChild(parent windows.Handle, child string, directory bool, access, sharing uint32) (windows.Handle, error) {
+	if parent == 0 || child == "" || child == "." || child == ".." || strings.ContainsAny(child, `\/:`) {
+		return 0, errCredential
+	}
+	name, err := windows.NewNTUnicodeString(child)
 	if err != nil {
-		return nil, errCredential
+		return 0, errCredential
 	}
-	handle, err := syscall.CreateFile(name, syscall.GENERIC_READ, syscall.FILE_SHARE_READ, nil,
-		syscall.OPEN_EXISTING, openReparsePoint|backupSemantics, 0)
+	var attributes windows.OBJECT_ATTRIBUTES
+	attributes.Length = uint32(unsafe.Sizeof(attributes))
+	attributes.RootDirectory = parent
+	attributes.ObjectName = name
+	attributes.Attributes = windows.OBJ_CASE_INSENSITIVE | windows.OBJ_DONT_REPARSE
+	options := uint32(windows.FILE_SYNCHRONOUS_IO_NONALERT | windows.FILE_OPEN_REPARSE_POINT)
+	if directory {
+		options |= windows.FILE_DIRECTORY_FILE
+	} else {
+		options |= windows.FILE_NON_DIRECTORY_FILE
+	}
+	var handle windows.Handle
+	var status windows.IO_STATUS_BLOCK
+	err = windows.NtCreateFile(&handle, access|windows.SYNCHRONIZE, &attributes, &status, nil,
+		0, sharing, windows.FILE_OPEN, options, 0, 0)
+	runtime.KeepAlive(name)
 	if err != nil {
-		return nil, errCredential
+		return 0, errCredential
 	}
-	var info syscall.ByHandleFileInformation
-	if syscall.GetFileInformationByHandle(handle, &info) != nil ||
-		(info.FileAttributes&fileAttributeDirectory != 0) != directory ||
-		info.FileAttributes&fileAttributeReparse != 0 || !a.privateHandle(handle) {
-		_ = syscall.CloseHandle(handle)
-		return nil, errCredential
+	if !normalHandle(handle, directory) {
+		windows.CloseHandle(handle)
+		return 0, errCredential
 	}
-	file := os.NewFile(uintptr(handle), "local daemon credential")
-	if file == nil {
-		_ = syscall.CloseHandle(handle)
-		return nil, errCredential
-	}
-	return file, nil
+	return handle, nil
 }
 
-func (a *credentialAPIs) privateHandle(handle syscall.Handle) bool {
-	var owner, sd unsafe.Pointer
-	const daclSecurityInformation = 4
-	const ownerSecurityInformation = 1
-	r, _, _ := a.getSecurity.Call(uintptr(handle), 1 /* SE_FILE_OBJECT */, ownerSecurityInformation|daclSecurityInformation,
-		uintptr(unsafe.Pointer(&owner)), 0, 0, 0, uintptr(unsafe.Pointer(&sd)))
-	if r != 0 || sd == nil {
-		return false
-	}
-	defer a.free.Call(uintptr(sd))
-	var token [128]uintptr
-	var written uint32
-	const currentProcessToken = ^uintptr(3) // GetCurrentProcessToken pseudo-handle (-4).
-	r, _, _ = a.getToken.Call(currentProcessToken, 1 /* TokenUser */, uintptr(unsafe.Pointer(&token[0])),
-		unsafe.Sizeof(token), uintptr(unsafe.Pointer(&written)))
-	if r == 0 || owner == nil || token[0] == 0 {
-		return false
-	}
-	r, _, _ = a.equalSID.Call(uintptr(owner), token[0])
-	runtime.KeepAlive(&token)
-	if r == 0 {
-		return false
-	}
-	var text *uint16
-	var count uint32
-	r, _, _ = a.toSDDL.Call(uintptr(sd), 1, daclSecurityInformation, uintptr(unsafe.Pointer(&text)), uintptr(unsafe.Pointer(&count)))
-	if text != nil {
-		defer a.free.Call(uintptr(unsafe.Pointer(text)))
-	}
-	return r != 0 && text != nil && count > 0 && count <= 128 &&
-		syscall.UTF16ToString(unsafe.Slice(text, int(count))) == "D:P(A;;FA;;;OW)"
+func normalHandle(handle windows.Handle, directory bool) bool {
+	var info windows.ByHandleFileInformation
+	return windows.GetFileInformationByHandle(handle, &info) == nil &&
+		(info.FileAttributes&windows.FILE_ATTRIBUTE_DIRECTORY != 0) == directory &&
+		info.FileAttributes&windows.FILE_ATTRIBUTE_REPARSE_POINT == 0
 }
 
-type dataBlob struct {
-	length uint32
-	bytes  *byte
+func privateCredentialHandle(handle windows.Handle, user *windows.SID) bool {
+	sd, err := windows.GetSecurityInfo(handle, windows.SE_FILE_OBJECT,
+		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
+	return err == nil && validCredentialSD(sd, user)
 }
 
-func (a *credentialAPIs) decrypt(blob []byte, key *[32]byte) error {
-	input := dataBlob{length: uint32(len(blob)), bytes: &blob[0]}
-	var output dataBlob
-	r, _, _ := a.unprotect.Call(uintptr(unsafe.Pointer(&input)), 0, 0, 0, 0,
-		1 /* CRYPTPROTECT_UI_FORBIDDEN */, uintptr(unsafe.Pointer(&output)))
+func validCredentialSD(sd *windows.SECURITY_DESCRIPTOR, user *windows.SID) bool {
+	if sd == nil || user == nil {
+		return false
+	}
+	owner, _, err := sd.Owner()
+	if err != nil || owner == nil || !owner.Equals(user) {
+		return false
+	}
+	control, _, err := sd.Control()
+	if err != nil || control&windows.SE_DACL_PROTECTED == 0 {
+		return false
+	}
+	acl, defaulted, err := sd.DACL()
+	if err != nil || defaulted || acl == nil || acl.AceCount != 1 {
+		return false
+	}
+	var ace *windows.ACCESS_ALLOWED_ACE
+	if windows.GetAce(acl, 0, &ace) != nil || ace == nil || ace.Header.AceType != windows.ACCESS_ALLOWED_ACE_TYPE ||
+		ace.Header.AceFlags != 0 || ace.Mask != fileAllAccess {
+		return false
+	}
+	want, err := windows.CreateWellKnownSid(windows.WinCreatorOwnerRightsSid)
+	if err != nil || int(ace.Header.AceSize) != int(unsafe.Offsetof(ace.SidStart))+want.Len() {
+		return false
+	}
+	actual := (*windows.SID)(unsafe.Pointer(&ace.SidStart))
+	ok := actual.IsValid() && actual.Equals(want)
+	runtime.KeepAlive(sd)
+	return ok
+}
+
+func decryptLocalCredential(blob []byte, key *[32]byte) error {
+	input := windows.DataBlob{Size: uint32(len(blob)), Data: &blob[0]}
+	var output windows.DataBlob
+	err := windows.CryptUnprotectData(&input, nil, nil, 0, nil, windows.CRYPTPROTECT_UI_FORBIDDEN, &output)
+	runtime.KeepAlive(&input)
 	runtime.KeepAlive(blob)
-	if output.bytes != nil {
-		defer a.free.Call(uintptr(unsafe.Pointer(output.bytes)))
+	if output.Data != nil {
+		defer windows.LocalFree(windows.Handle(unsafe.Pointer(output.Data)))
 	}
-	if r == 0 || output.bytes == nil || output.length != uint32(len(key)) {
+	if err != nil || output.Data == nil || output.Size != uint32(len(key)) {
 		return errCredential
 	}
-	plain := unsafe.Slice(output.bytes, len(key))
+	plain := unsafe.Slice(output.Data, len(key))
 	copy(key[:], plain)
 	clear(plain)
 	return nil

@@ -22,9 +22,10 @@ const version byte = 1
 const ioTimeout = 5 * time.Second
 
 type Client struct {
-	Address string
-	key     [32]byte
-	Timeout time.Duration
+	Address       string
+	key           [32]byte
+	Timeout       time.Duration
+	ResponseLimit int // Optional stricter max; zero uses the Rust protocol limit.
 }
 
 // OpenLocal loads only the Rust credential directory derived from the local port.
@@ -115,7 +116,7 @@ func (c *Client) call(ctx context.Context, request map[string]any) (result json.
 	if err = writeBytes(conn, tag[:]); err != nil {
 		return nil, err
 	}
-	response, err := readFrame(conn)
+	response, err := readFrameBounded(conn, c.ResponseLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -243,12 +244,19 @@ func writeFrame(w io.Writer, b []byte) error {
 	return writeBytes(w, b)
 }
 func readFrame(r io.Reader) ([]byte, error) {
+	return readFrameBounded(r, maxFrame)
+}
+
+func readFrameBounded(r io.Reader, limit int) ([]byte, error) {
+	if limit <= 0 || limit > maxFrame {
+		limit = maxFrame
+	}
 	var p [4]byte
 	if _, e := io.ReadFull(r, p[:]); e != nil {
 		return nil, e
 	}
 	n := binary.BigEndian.Uint32(p[:])
-	if n == 0 || n > maxFrame {
+	if n == 0 || n > uint32(limit) {
 		return nil, errors.New("frame length outside allowed bounds")
 	}
 	b := make([]byte, int(n))

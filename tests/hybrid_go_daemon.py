@@ -98,9 +98,9 @@ def run(rust: Path, client: Path, scratch: Path) -> None:
                 credential = profile / ('Genesis-Local-' + endpoint.rsplit(':', 1)[1]) / 'daemon.credential.dpapi'
                 assert credential.is_file() and credential.resolve().is_relative_to(profile)
 
-                def reject_credential(target: Path) -> None:
+                def reject_credential(target: Path, launch_env: dict = env) -> None:
                     result = subprocess.run([client, '--connect', endpoint, 'list'], cwd=fixture,
-                                            env=env, capture_output=True, timeout=10)
+                                            env=launch_env, capture_output=True, timeout=10)
                     assert result.returncode != 0 and not result.stdout
                     assert result.stderr.strip() == b'private Windows daemon credential unavailable', (
                         'credential should be refused before dialing the stopped daemon', target.name)
@@ -144,6 +144,19 @@ def run(rust: Path, client: Path, scratch: Path) -> None:
                         directory.rmdir()
                     relocated.rename(directory)
                 print('PASS: Go refuses a junction to an otherwise valid credential directory')
+
+                alias = fixture / 'profile-alias'
+                junction = subprocess.run(['cmd.exe', '/d', '/c', 'mklink', '/J', alias.name, profile.name],
+                                          cwd=fixture, env=env, capture_output=True, timeout=10)
+                if junction.returncode:
+                    raise RuntimeError('could not create the disposable ancestor junction fixture')
+                try:
+                    assert (alias / directory.name / credential.name).is_file()
+                    reject_credential(alias, dict(env, LOCALAPPDATA=str(alias)))
+                finally:
+                    if alias.is_junction():
+                        alias.rmdir()
+                print('PASS: Go refuses a profile ancestor junction before dialing')
             finally:
                 if daemon.poll() is None:
                     daemon.terminate()

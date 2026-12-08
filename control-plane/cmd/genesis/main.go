@@ -23,11 +23,11 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	command := flags.Args()
-	usage := errors.New("usage: genesis [--connect 127.0.0.1:PORT] {list|status ID|step ID REVISION TICKS|pause ID REVISION}")
+	usage := errors.New("usage: genesis [--connect 127.0.0.1:PORT] {list|status ID|step ID REVISION TICKS|pause ID REVISION|job-start ID REVISION TICKS|job-status JOB_ID|job-cancel JOB_ID}")
 	if len(command) == 0 {
 		return usage
 	}
-	var revision, ticks uint64
+	var revision, ticks, jobID uint64
 	var err error
 	switch command[0] {
 	case "list":
@@ -38,19 +38,32 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		if len(command) != 2 {
 			return usage
 		}
-	case "step", "pause":
-		if command[0] == "step" && len(command) != 4 || command[0] == "pause" && len(command) != 3 {
+	case "step", "pause", "job-start":
+		needsTicks := command[0] != "pause"
+		if needsTicks && len(command) != 4 || !needsTicks && len(command) != 3 {
 			return usage
 		}
 		revision, err = positiveDecimal(command[2], controlplane.MaxSafeRevision)
 		if err != nil {
 			return errors.New("invalid expected revision")
 		}
-		if command[0] == "step" {
-			ticks, err = positiveDecimal(command[3], controlplane.MaxInteractiveTicks)
-			if err != nil {
-				return errors.New("invalid interactive tick count")
+		if needsTicks {
+			limit := controlplane.MaxInteractiveTicks
+			if command[0] == "job-start" {
+				limit = controlplane.MaxJobTicks
 			}
+			ticks, err = positiveDecimal(command[3], limit)
+			if err != nil {
+				return errors.New("invalid tick count")
+			}
+		}
+	case "job-status", "job-cancel":
+		if len(command) != 2 {
+			return usage
+		}
+		jobID, err = positiveDecimal(command[1], ^uint64(0))
+		if err != nil {
+			return errors.New("invalid job ID")
 		}
 	default:
 		return usage
@@ -60,7 +73,7 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		return err
 	}
 	defer client.Close()
-	var response json.RawMessage
+	var response any
 	switch command[0] {
 	case "list":
 		response, err = client.List(ctx)
@@ -70,6 +83,12 @@ func run(ctx context.Context, args []string, out io.Writer) error {
 		response, err = client.Step(ctx, command[1], revision, ticks)
 	case "pause":
 		response, err = client.Pause(ctx, command[1], revision)
+	case "job-start":
+		response, err = client.JobStart(ctx, command[1], revision, ticks)
+	case "job-status":
+		response, err = client.JobStatus(ctx, jobID)
+	case "job-cancel":
+		response, err = client.JobCancel(ctx, jobID)
 	}
 	if err != nil {
 		return err

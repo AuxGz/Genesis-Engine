@@ -1,5 +1,13 @@
 # Phase 1 status
 
+## Go jobs, credential hardening, and A21 fixture — 2026-12-08
+
+- Based on `c74cdf8cf69393b150a26c898448b28ea6702a68`. `tests/hybrid_go_jobs.py` verified Rust-owned job completion, stale and busy rejection, cooperative cancellation after `821/10000` committed job ticks in the recorded trial, unchanged second session, and no progress after cancellation. This is a behavioral test, not a throughput measure. Go MCP job tools remain pending.
+- `control-plane/credential_windows.go` now uses typed Windows APIs and opens each path component relative to checked directory handles. A protected owner-rights ACE and owner SID are checked structurally. Native tests passed for Rust-issued DPAPI, invalid descriptor/DPAPI fixtures, widened ACLs, and final/ancestor junction rejections. This does not harden Rust's separate credential store or prove safety against a compromised local profile/drive mapping; independent review of the revised Go path remains open.
+- Go MCP enforces a 64 KiB authenticated response body cap at the length prefix, and only the declared scalar arguments. Real `tests/hybrid_go_mcp.py --require-mutations` verified duplicate/malformed nested arguments are rejected without a committed change, alongside Step/Pause/stale parity. Go module verification, vet and race passed. No tools/configuration were installed in the active Hermes profile.
+- `GENESIS_TEST_CLI_EXE=<P0 Rust exe> python -B tests/daemon_a21_integrated_step.py` on RTX 4050 Laptop: opt-in ordinary Step kept closed tracer inventory and produced penetration `8.30092288e-20 m` against `1.29699707e-07 m` for the no-contact control; limit `5e-08 m`. The weaker fixture was inconclusive because Stokes drag left only `4.4860839843760984e-08 m` overlap in its control; input was adjusted without changing the physical tolerance. This is a two-particle, one-tick differential fixture, not complete A21 or a new solver.
+- See [HYBRID_ACCEPTANCE.md](HYBRID_ACCEPTANCE.md) for milestone and gate dispositions. No benchmark, sanitizer result, full Phase 1 pass, or production zero-copy presentation claim follows from these tests.
+
 ## Hybrid P1 executable checkpoint — 2026-12-08
 
 - Experimental branch `hybrid/p1` is based on `fd149fe5ff63830fe7b9bc442560b4a6160589fd`. No Rust source, state authority, kernel ABI or public acceptance definition changed. The shipped Rust CLI remains available.

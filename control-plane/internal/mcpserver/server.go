@@ -12,7 +12,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-const maxOutput = 1 << 20
+const MaxDaemonResponse = 64 << 10
 
 // Reader is the narrow boundary for future typed read/write handlers.
 type Reader interface {
@@ -69,6 +69,7 @@ func validKeys(raw json.RawMessage, optional bool, keys ...string) bool {
 		return true
 	}
 	d := json.NewDecoder(bytes.NewReader(raw))
+	d.UseNumber()
 	start, err := d.Token()
 	if err != nil || start != json.Delim('{') {
 		return false
@@ -81,8 +82,15 @@ func validKeys(raw json.RawMessage, optional bool, keys ...string) bool {
 			return false
 		}
 		seen[key] = true
-		var value json.RawMessage
-		if d.Decode(&value) != nil {
+		value, err := d.Token()
+		if err != nil {
+			return false
+		}
+		// All allowlisted argument slots are scalar strings or integers.
+		// Reject objects/arrays before typed unmarshalling can normalize them.
+		switch value.(type) {
+		case string, json.Number:
+		default:
 			return false
 		}
 	}
@@ -162,7 +170,7 @@ func (s *Server) withReader(ctx context.Context, call func(Reader) (json.RawMess
 	if err != nil {
 		return output{}, err
 	}
-	if len(b) == 0 || len(b) > maxOutput || !json.Valid(b) {
+	if len(b) == 0 || len(b) > MaxDaemonResponse || !json.Valid(b) {
 		return output{}, errors.New("invalid or oversized daemon result")
 	}
 	var value any
