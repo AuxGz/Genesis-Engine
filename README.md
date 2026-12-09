@@ -1,14 +1,16 @@
 # GENESIS — Phase 1 planning kit
 
-**Public development snapshot (Phase 1, in progress).** Project code is licensed under GPL-3.0-only; see [LICENSE](LICENSE). Third-party dependencies retain their own licenses. Local experiment logs and screenshots are not part of this snapshot. It is not a production release.
+**Phase 1 development branch.** Project code is licensed under GPL-3.0-only; see [LICENSE](LICENSE). Third-party dependencies retain their own licenses. This is not a production release.
+
+The Go CLI and MCP server use the Rust daemon as the only authority for simulation state. See the [control-plane command reference](control-plane/README.md) for supported operations. The desktop currently shows bounded snapshots; the offscreen interop test does not verify native rendering in the primary window. See [Phase 1 acceptance](docs/PHASE_1.md), [status](docs/STATUS.md), and the [hybrid acceptance matrix](docs/HYBRID_ACCEPTANCE.md) for remaining gates.
 
 **Define the laws. Let life emerge.**
 
 This repository starts as an agent-first design handoff for a GPU-native artificial-life engine, not a working simulation. Phase 1 builds the physical substrate and headless control plane.
 
-Windows build verified with the native `stable-x86_64-pc-windows-gnullvm` Rust host and LLVM-MinGW `clang` on PATH. Run `cargo +stable-x86_64-pc-windows-gnullvm build --locked`, then `target/debug/genesis.exe doctor --json`. Bundled PTX does not require nvcc. Run the explicit GPU test with `cargo +stable-x86_64-pc-windows-gnullvm test -p genesis-engine -- --ignored`.
+On Windows, with LLVM-MinGW `clang` on `PATH`, run `cargo +stable-x86_64-pc-windows-gnullvm build --locked`, then `target/debug/genesis.exe doctor --json`. Bundled PTX does not require `nvcc`. See [STATUS.md](docs/STATUS.md) for the hardware and versions used in verification.
 
-Start with [AGENTS.md](AGENTS.md). Current scope: [PHASE_1.md](docs/PHASE_1.md). Current evidence and blockers: [STATUS.md](docs/STATUS.md). Architecture target and staged migration: [ARCHITECTURE.md](docs/ARCHITECTURE.md), [MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md), [LANGUAGE_STRATEGY.md](docs/LANGUAGE_STRATEGY.md).
+Start with [AGENTS.md](AGENTS.md). See [WORLD_LAWS.md](docs/WORLD_LAWS.md) for scientific constraints and [AGENT_API.md](docs/AGENT_API.md) for the public API. [ARCHITECTURE.md](docs/ARCHITECTURE.md) and [MIGRATION_PLAN.md](docs/MIGRATION_PLAN.md) describe component ownership and the migration order.
 
 The [aquatic fixture](experiments/phase1-aquatic.json) is a proposed config, not a currently accepted executable schema. For its uniform tracer, D dt/h² = 0.0001, below the 3D explicit bound of 1/6; this does not validate the implementation or mechanics.
 
