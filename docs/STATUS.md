@@ -1,5 +1,11 @@
 # Phase 1 status
 
+## Offscreen Vulkan draw driven by the real daemon
+
+- Integration branch `hybrid/native-smoke` commit `19d50832b85d596448341ffa9b44d26f08913683` extends the existing M6 consumer with `--draw-daemon`. `deleg_d00bc3d9` delivered review findings but neither implementation branch changed. The integrator added the named mode. The old executable failed the new acceptance assertion because it never reached a daemon-owned draw.
+- Windows gnullvm / RTX 4050 Laptop: pinned CLI from `4bbe56115b182ced42ecda8a4a7dad189f0841d8`. With `GENESIS_TEST_CLI_EXE=<absolute CLI>` and `GENESIS_TEST_SCRATCH=<project scratch>`, `cargo +stable-x86_64-pc-windows-gnullvm run --locked --offline -j1 --manifest-path experiments/m6/Cargo.toml --target x86_64-pc-windows-gnullvm --target-dir <target> -- --draw-daemon` passed. An authenticated public CLI Step committed `s1`, tick `1`, revision `3`. The GPU wrote one resident particle into a fresh Vulkan buffer through the private daemon pipe. The offscreen draw waited on ready and returned expected pixels `[[0,0,0,255],[255,127,0,255]]`. The renderer read `8 B` of diagnostic pixels; the frame did not upload particle positions from CPU. Rust CLI read back the unchanged committed stamp. The disposable daemon and exported handle closed.
+- Scope is a single fresh allocation (no prior queue use), one ready semaphore, one offscreen frame. The consumer submits no Vulkan wait on a rejected request. The producer interfaces remain experimental and unmerged. Reusable backing needs an explicit release/acquire cycle, and timeout/device-loss lifetime, supervisor capability guarantees and load admission remain open. Pipes are a transport precondition, not peer authentication. The review's non-Windows concern does not apply to this helper: `main.rs` gates the entire daemon module with `#[cfg(windows)]`. The visible Tauri path and A23 remain open.
+
 ## Private daemon render producer: negative-path verification
 
 - First integration wave `deleg_54a6a848` delivered neither producer nor desktop consumer. The QA worktree has an unverified script draft; it currently starts a second daemon instead of using the supervised child. It was not merged or counted as evidence.
