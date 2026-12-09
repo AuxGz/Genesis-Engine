@@ -14,12 +14,14 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
-CLI = ROOT / 'target/debug/genesis.exe'
 HEADER = struct.Struct('>4sHHHI')
 
 
 def main():
-    with tempfile.TemporaryDirectory(dir=ROOT / '.genesis-local/tmp') as local:
+    CLI = Path(os.getenv('GENESIS_TEST_CLI_EXE', ROOT / 'target/debug/genesis.exe')).resolve(strict=True)
+    scratch = Path(os.getenv('TMPDIR', ROOT / '.genesis-local/tmp')).resolve()
+    scratch.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=scratch) as local:
         with socket.socket() as listener:
             listener.bind(('127.0.0.1', 0))
             endpoint = f'127.0.0.1:{listener.getsockname()[1]}'

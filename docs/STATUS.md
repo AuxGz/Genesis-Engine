@@ -1,5 +1,11 @@
 # Phase 1 status
 
+## Native shared-frame integration: baseline verified
+
+- Work resumed from `ec27efe9f962753703e4525c660ebeb7ef2ab9c0` after Windows detected the KZ256 USB SSD again. `genesis.exe doctor --json` passed 2/2 known-answer CUDA launches on RTX 4050 Laptop (SM 8.9).
+- `GENESIS_TEST_CLI_EXE=<pinned exe> TMPDIR=<project scratch> python -B tests/daemon_native_render_metadata.py` passed on Windows: inherited pipes and authenticated CLI agreed on tick, revision, and count before and after Step; stale and malformed requests did not change committed state. This is the pre-integration metadata baseline, not proof of handle transfer or presentation.
+- Delegation `deleg_54a6a848`: private render producer (`hybrid/native-daemon`), Tauri Vulkan consumer (`hybrid/native-desktop`), and live acceptance harness (`hybrid/native-qa`). All worktrees start at `ec27efe`. The first acceptance target is visible nonzero instance presentation in the primary Tauri window, before/after Step on the same Rust session, with position data fed directly from shared GPU backing. Dispatch is not implementation or test evidence. A23 stays partial.
+
 ## Hybrid lifecycle, scratch ownership, and render semaphore reuse
 
 - Go library `Create`, `CloseSession`, `CheckpointSave` and `CheckpointRestore` use typed daemon commands, bounded config JSON, portable basenames and no automatic retries. `GENESIS_TEST_CLI_EXE=<built CLI> GENESIS_TEST_SCRATCH=<scratch> go test -tags genesis_integration -race -count=1 -timeout 50s -v . ./internal/mcpserver` passed in `control-plane/` with Go `1.27.4` and LLVM-MinGW `clang`: Step/Pause to tick `3`, immutable named checkpoint, stale/collision rejection, distinct restored session at tick `3`, continuation to `4`, stale Close rejection, and both sessions closed. Rust CLI verified committed state independently. The lifecycle methods are not exposed by Go CLI or Go MCP.
