@@ -41,6 +41,19 @@ jobs:
       - run: bash scripts/phase1-verify.sh cpu
       - run: python tests/phase1_kernel_stage_reference.py
 
+  control-plane-go:
+    name: Go control-plane CPU checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: control-plane/go.mod
+          cache-dependency-path: control-plane/go.sum
+      - run: bash scripts/phase1-verify.sh go
+      - run: echo "CUDA/device-specific tests are not run on this CPU runner."
+
+  # Never run untrusted pull_request code on the self-hosted CUDA runner.
   target-cuda:
     name: Optional named CUDA tests (target hardware only)
     if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && vars.PHASE1_CUDA_RUNNER == 'enabled' }}
