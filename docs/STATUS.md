@@ -1,5 +1,12 @@
 # Phase 1 status
 
+## Private daemon render producer: negative-path verification
+
+- First integration wave `deleg_54a6a848` delivered neither producer nor desktop consumer. The QA worktree has an unverified script draft; it currently starts a second daemon instead of using the supervised child. It was not merged or counted as evidence.
+- Local branch `hybrid/native-daemon`, `4bbe56115b182ced42ecda8a4a7dad189f0841d8`, implements the opt-in Windows producer. The private `GRP1` frame `kind=7` handles one committed frame. The supervisor must establish external ownership and duplicate its export handles into the exact child before sending; the daemon takes only its own OS-validated copies. The public TCP/MCP routes are unchanged. No renderer release wait runs on the simulation owner. Unambiguous reply permits the supervisor to retire its child aliases; an ambiguous exchange does not permit early resource destruction or retry.
+- Windows Gnullvm build and strict CLI Clippy passed. `cargo test -p genesis-cli ... native_render_pipe` executed 6 passing tests, including descriptor-boundary rules and a Windows duplicate lifetime check. With the rebuilt executable, `tests/daemon_native_render_metadata.py` passed both in metadata mode and with `--shared-rejection`: the same live CUDA session retained its committed state and rejected a stale frame before import. No positive shared GPU frame or native presentation exercised by those checks.
+- Follow-up batch `deleg_d00bc3d9` at `4bbe561`: existing M6 consumer adapted to verify a positive frame from the actual daemon, Tauri private supervisor, and independent review. No launch/acceptance claim until the join is exercised on hardware. Main and the active Hermes profile are unchanged.
+
 ## Native shared-frame integration: baseline verified
 
 - Work resumed from `ec27efe9f962753703e4525c660ebeb7ef2ab9c0` after Windows detected the KZ256 USB SSD again. `genesis.exe doctor --json` passed 2/2 known-answer CUDA launches on RTX 4050 Laptop (SM 8.9).
